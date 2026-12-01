@@ -32,7 +32,7 @@ class Event
             LEFT JOIN categories c ON e.category_id = c.id AND c.user_id = e.user_id
             WHERE e.user_id = :userId AND e.deleted_at IS NULL
               AND e.start_time <= :end
-              AND e.end_time >= :start
+              AND (e.repeat_type != 'none' OR e.end_time >= :start)
         ";
         $params = [
             'userId' => $userId,
@@ -49,7 +49,157 @@ class Event
 
         $stmt = $this->db->prepare($sql);
         $stmt->execute($params);
-        return $stmt->fetchAll();
+        $rows = $stmt->fetchAll();
+
+        return $this->expandRecurringEvents($rows, $start, $end);
+    }
+
+    /**
+     * Nhân bản các sự kiện lặp lại (daily, weekly, monthly) rơi vào khoảng thời gian [rangeStart, rangeEnd]
+     */
+    public function expandRecurringEvents(array $events, string $rangeStart, string $rangeEnd): array
+    {
+        $windowStartTs = strtotime($rangeStart);
+        $windowEndTs = strtotime($rangeEnd);
+        if (!$windowStartTs || !$windowEndTs || $windowEndTs < $windowStartTs) {
+            return $events;
+        }
+
+        $expanded = [];
+
+        foreach ($events as $e) {
+            $repeatType = $e['repeat_type'] ?? 'none';
+            $origStartTs = strtotime($e['start_time']);
+            $origEndTs = strtotime($e['end_time']);
+
+            if (!$origStartTs || !$origEndTs) {
+                $expanded[] = $e;
+                continue;
+            }
+
+            $duration = max(0, $origEndTs - $origStartTs);
+
+            if ($repeatType === 'none' || empty($repeatType)) {
+                // Sự kiện thường: chỉ giữ lại nếu giao thoa với khoảng window
+                if ($origStartTs <= $windowEndTs && $origEndTs >= $windowStartTs) {
+                    $item = $e;
+                    $item['is_recur_instance'] = 0;
+                    $item['parent_id'] = $e['id'];
+                    $expanded[] = $item;
+                }
+                continue;
+            }
+
+            // Với sự kiện lặp: chỉ xét nếu sự kiện bắt đầu trước hoặc trong khoảng window
+            if ($origStartTs > $windowEndTs) {
+                continue;
+            }
+
+            if ($repeatType === 'daily') {
+                $step = 86400; // 1 ngày
+                $diff = $windowStartTs - $origStartTs;
+                $skip = ($diff > 0) ? (int)floor($diff / $step) : 0;
+                $curStartTs = $origStartTs + ($skip * $step);
+
+                while ($curStartTs <= $windowEndTs) {
+                    $curEndTs = $curStartTs + $duration;
+                    if ($curStartTs >= $origStartTs && $curEndTs >= $windowStartTs && $curStartTs <= $windowEndTs) {
+                        $isOrig = ($curStartTs === $origStartTs);
+                        $item = $e;
+                        $item['is_recur_instance'] = $isOrig ? 0 : 1;
+                        $item['parent_id'] = $e['id'];
+                        if (!$isOrig) {
+                            $item['id'] = $e['id'] . '_recur_' . date('Ymd', $curStartTs);
+                            $item['start_time'] = date('Y-m-d H:i:s', $curStartTs);
+                            $item['end_time'] = date('Y-m-d H:i:s', $curEndTs);
+                        }
+                        $expanded[] = $item;
+                    }
+                    $curStartTs += $step;
+                }
+            } elseif ($repeatType === 'weekly') {
+                $step = 7 * 86400; // 1 tuần
+                $diff = $windowStartTs - $origStartTs;
+                $skip = ($diff > 0) ? (int)floor($diff / $step) : 0;
+                $curStartTs = $origStartTs + ($skip * $step);
+
+                while ($curStartTs <= $windowEndTs) {
+                    $curEndTs = $curStartTs + $duration;
+                    if ($curStartTs >= $origStartTs && $curEndTs >= $windowStartTs && $curStartTs <= $windowEndTs) {
+                        $isOrig = ($curStartTs === $origStartTs);
+                        $item = $e;
+                        $item['is_recur_instance'] = $isOrig ? 0 : 1;
+                        $item['parent_id'] = $e['id'];
+                        if (!$isOrig) {
+                            $item['id'] = $e['id'] . '_recur_' . date('Ymd', $curStartTs);
+                            $item['start_time'] = date('Y-m-d H:i:s', $curStartTs);
+                            $item['end_time'] = date('Y-m-d H:i:s', $curEndTs);
+                        }
+                        $expanded[] = $item;
+                    }
+                    $curStartTs += $step;
+                }
+            } elseif ($repeatType === 'monthly') {
+                $origDt = new DateTime($e['start_time']);
+                $origDay = (int)$origDt->format('j');
+                $timePart = $origDt->format('H:i:s');
+
+                $curYear = (int)$origDt->format('Y');
+                $curMonth = (int)$origDt->format('n');
+
+                $windowStartDt = new DateTime($rangeStart);
+                $diffMonths = ((int)$windowStartDt->format('Y') - $curYear) * 12 + ((int)$windowStartDt->format('n') - $curMonth);
+                if ($diffMonths > 1) {
+                    $curMonth += ($diffMonths - 1);
+                    while ($curMonth > 12) {
+                        $curMonth -= 12;
+                        $curYear++;
+                    }
+                }
+
+                while (true) {
+                    $daysInMonth = (int)cal_days_in_month(CAL_GREGORIAN, $curMonth, $curYear);
+                    $actualDay = min($origDay, $daysInMonth);
+                    $occDt = new DateTime(sprintf('%04d-%02d-%02d %s', $curYear, $curMonth, $actualDay, $timePart));
+                    $curStartTs = $occDt->getTimestamp();
+                    $curEndTs = $curStartTs + $duration;
+
+                    if ($curStartTs > $windowEndTs) {
+                        break;
+                    }
+
+                    if ($curStartTs >= $origStartTs && $curEndTs >= $windowStartTs && $curStartTs <= $windowEndTs) {
+                        $isOrig = ($curStartTs === $origStartTs);
+                        $item = $e;
+                        $item['is_recur_instance'] = $isOrig ? 0 : 1;
+                        $item['parent_id'] = $e['id'];
+                        if (!$isOrig) {
+                            $item['id'] = $e['id'] . '_recur_' . date('Ymd', $curStartTs);
+                            $item['start_time'] = date('Y-m-d H:i:s', $curStartTs);
+                            $item['end_time'] = date('Y-m-d H:i:s', $curEndTs);
+                        }
+                        $expanded[] = $item;
+                    }
+
+                    $curMonth++;
+                    if ($curMonth > 12) {
+                        $curMonth = 1;
+                        $curYear++;
+                    }
+                }
+            }
+        }
+
+        // Sắp xếp lại danh sách sự kiện theo thứ tự thời gian tăng dần
+        usort($expanded, function ($a, $b) {
+            $cmp = strcmp($a['start_time'], $b['start_time']);
+            if ($cmp !== 0) {
+                return $cmp;
+            }
+            return (int)($a['parent_id'] ?? $a['id']) - (int)($b['parent_id'] ?? $b['id']);
+        });
+
+        return $expanded;
     }
 
     public function findById(int $id, int $userId): ?array
@@ -286,21 +436,24 @@ class Event
     public function getTodayEvents(int $userId): array
     {
         $today = date('Y-m-d');
+        $todayStart = $today . ' 00:00:00';
+        $todayEnd = $today . ' 23:59:59';
         $stmt = $this->db->prepare("
             SELECT e.*, c.name AS category_name, c.color AS category_color, COALESCE(NULLIF(c.icon, ''), 'fa-folder') AS category_icon
             FROM events e
             LEFT JOIN categories c ON e.category_id = c.id AND c.user_id = e.user_id
             WHERE e.user_id = :userId AND e.deleted_at IS NULL
-              AND DATE(e.start_time) <= :todayEnd
-              AND DATE(e.end_time) >= :todayStart
+              AND e.start_time <= :todayEndTs
+              AND (e.repeat_type != 'none' OR DATE(e.end_time) >= :todayStart)
             ORDER BY e.start_time ASC
         ");
         $stmt->execute([
             'userId'     => $userId,
             'todayStart' => $today,
-            'todayEnd'   => $today
+            'todayEndTs' => $todayEnd
         ]);
-        return $stmt->fetchAll();
+        $rows = $stmt->fetchAll();
+        return $this->expandRecurringEvents($rows, $todayStart, $todayEnd);
     }
 
     public function getTodayUpcomingEvents(int $userId, int $limit = 20): array
@@ -327,20 +480,27 @@ class Event
     public function getUpcomingByDays(int $userId, int $days = 30): array
     {
         $days = max(1, min(365, $days));
+        $rangeStart = date('Y-m-d 00:00:00', strtotime('+1 day'));
+        $rangeEnd = date('Y-m-d 23:59:59', strtotime("+$days days"));
         $stmt = $this->db->prepare("
             SELECT e.*, c.name AS category_name, c.color AS category_color, COALESCE(NULLIF(c.icon, ''), 'fa-folder') AS category_icon
             FROM events e
             LEFT JOIN categories c ON e.category_id = c.id AND c.user_id = e.user_id
             WHERE e.user_id = :userId
               AND e.deleted_at IS NULL
-              AND DATE(e.start_time) > CURDATE()
-              AND DATE(e.start_time) <= DATE_ADD(CURDATE(), INTERVAL :days DAY)
+              AND (
+                  (e.repeat_type = 'none' AND DATE(e.start_time) > CURDATE() AND DATE(e.start_time) <= DATE_ADD(CURDATE(), INTERVAL :days DAY))
+                  OR
+                  (e.repeat_type != 'none' AND e.start_time <= :rangeEnd)
+              )
             ORDER BY e.start_time ASC
         ");
         $stmt->bindValue(':userId', $userId, PDO::PARAM_INT);
         $stmt->bindValue(':days', $days, PDO::PARAM_INT);
+        $stmt->bindValue(':rangeEnd', $rangeEnd, PDO::PARAM_STR);
         $stmt->execute();
-        return $stmt->fetchAll();
+        $rows = $stmt->fetchAll();
+        return $this->expandRecurringEvents($rows, $rangeStart, $rangeEnd);
     }
 
     public function getUpcomingEvents(int $userId, int $limit = 5): array
