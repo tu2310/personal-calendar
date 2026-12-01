@@ -1,8 +1,29 @@
 <?php
-ini_set('display_errors', '0');
+require_once __DIR__ . '/app/Core/Database.php';
+
+$isDebug = strtolower(Database::env('APP_DEBUG', 'false')) === 'true';
+ini_set('display_errors', $isDebug ? '1' : '0');
+error_reporting($isDebug ? E_ALL : (E_ALL & ~E_DEPRECATED & ~E_STRICT));
+
+set_exception_handler(function (Throwable $e) use ($isDebug) {
+    error_log('[App Error] ' . $e->getMessage() . ' in ' . $e->getFile() . ':' . $e->getLine());
+    if (!headers_sent()) {
+        http_response_code(500);
+        header('Content-Type: text/html; charset=utf-8');
+    }
+    if ($isDebug) {
+        echo '<div style="font-family:monospace;padding:20px;background:#fef2f2;border:1px solid #fecaca;color:#991b1b;margin:20px;border-radius:8px;">';
+        echo '<strong>Lỗi hệ thống:</strong> ' . htmlspecialchars($e->getMessage(), ENT_QUOTES, 'UTF-8') . '<br>';
+        echo '<small>' . htmlspecialchars($e->getFile() . ':' . $e->getLine(), ENT_QUOTES, 'UTF-8') . '</small>';
+        echo '</div>';
+    } else {
+        echo 'Đã xảy ra lỗi kết nối máy chủ hoặc cơ sở dữ liệu. Vui lòng kiểm tra lại cấu hình tệp .env (hoặc tạm bật APP_DEBUG=true trong .env để xem chi tiết lỗi).';
+    }
+    exit;
+});
+
 header('X-Content-Type-Options: nosniff');
 
-require_once __DIR__ . '/app/Core/Database.php';
 require_once __DIR__ . '/app/Core/Auth.php';
 require_once __DIR__ . '/app/Controllers/AuthController.php';
 require_once __DIR__ . '/app/Controllers/DashboardController.php';
@@ -10,6 +31,8 @@ require_once __DIR__ . '/app/Controllers/EventController.php';
 require_once __DIR__ . '/app/Controllers/TaskController.php';
 require_once __DIR__ . '/app/Controllers/NotificationController.php';
 require_once __DIR__ . '/app/Controllers/HabitController.php';
+require_once __DIR__ . '/app/Controllers/PomodoroController.php';
+require_once __DIR__ . '/app/Controllers/ShareController.php';
 
 Auth::init();
 
@@ -35,6 +58,59 @@ if ($page === 'register-post') {
 }
 if ($page === 'logout') {
     (new AuthController())->logout();
+    exit;
+}
+
+// 1.5. Định tuyến trang & API Chia sẻ công khai / Cộng tác viên (dùng token bảo mật, không cần đăng nhập chủ lịch)
+if ($page === 'public-calendar') {
+    session_write_close();
+    (new ShareController())->showPublicCalendar();
+    exit;
+}
+if ($page === 'shared-calendar') {
+    Auth::csrfToken();
+    session_write_close();
+    (new ShareController())->showSharedCalendar();
+    exit;
+}
+if (in_array($page, ['api-public-events', 'api-shared-events'], true)) {
+    session_write_close();
+    try {
+        if ($page === 'api-shared-events') {
+            (new ShareController())->apiSharedEvents();
+        } else {
+            (new ShareController())->apiPublicEvents();
+        }
+    } catch (\Throwable $e) {
+        error_log('[Public API Error] ' . $e->getMessage());
+        if (!headers_sent()) {
+            http_response_code(500);
+            header('Content-Type: application/json; charset=utf-8');
+        }
+        echo json_encode(['success' => false, 'message' => 'Đã xảy ra lỗi khi tải lịch chia sẻ.'], JSON_UNESCAPED_UNICODE);
+    }
+    exit;
+}
+if (in_array($page, ['api-shared-event-save', 'api-shared-event-time', 'api-shared-event-delete'], true)) {
+    Auth::csrfToken();
+    session_write_close();
+    try {
+        $shareCtrl = new ShareController();
+        if ($page === 'api-shared-event-save') {
+            $shareCtrl->apiSharedEventSave();
+        } elseif ($page === 'api-shared-event-time') {
+            $shareCtrl->apiSharedEventTime();
+        } else {
+            $shareCtrl->apiSharedEventDelete();
+        }
+    } catch (\Throwable $e) {
+        error_log('[Shared Edit API Error] ' . $e->getMessage());
+        if (!headers_sent()) {
+            http_response_code(500);
+            header('Content-Type: application/json; charset=utf-8');
+        }
+        echo json_encode(['success' => false, 'message' => 'Đã xảy ra lỗi máy chủ khi cập nhật lịch chia sẻ.'], JSON_UNESCAPED_UNICODE);
+    }
     exit;
 }
 
@@ -168,7 +244,39 @@ if (str_starts_with($page, 'api-')) {
             exit;
         }
 
-        // 3.6. Cài đặt hệ thống & Bảo mật tài khoản
+        // 3.6. Đồng hồ Pomodoro
+        if ($page === 'api-pomodoro-save') {
+            (new PomodoroController())->save();
+            exit;
+        }
+        if ($page === 'api-pomodoro-list') {
+            (new PomodoroController())->apiList();
+            exit;
+        }
+        if ($page === 'api-pomodoro-delete') {
+            (new PomodoroController())->delete();
+            exit;
+        }
+
+        // 3.7. Chia sẻ lịch (Public Token & Cộng tác viên)
+        if ($page === 'api-share-public-toggle') {
+            (new ShareController())->apiTogglePublic();
+            exit;
+        }
+        if ($page === 'api-share-regenerate') {
+            (new ShareController())->apiRegenerateToken();
+            exit;
+        }
+        if ($page === 'api-share-invite') {
+            (new ShareController())->apiInvite();
+            exit;
+        }
+        if ($page === 'api-share-revoke') {
+            (new ShareController())->apiRevoke();
+            exit;
+        }
+
+        // 3.8. Cài đặt hệ thống & Bảo mật tài khoản
         if ($page === 'api-settings-save') {
             (new EventController())->apiSettingsSave();
             exit;
@@ -243,22 +351,9 @@ if ($page === 'dashboard') {
 } elseif ($page === 'settings') {
     $data = $eventController->settingsData();
 } elseif ($page === 'share') {
-    $db = Database::getConnection();
-    $stmt = $db->prepare("SELECT * FROM shares WHERE user_id = :userId ORDER BY id DESC");
-    $stmt->execute(['userId' => Auth::id() ?? 1]);
-    $data = [
-        'csrf_token' => Auth::csrfToken(),
-        'shares'     => $stmt->fetchAll(PDO::FETCH_ASSOC)
-    ];
+    $data = (new ShareController())->index();
 } elseif ($page === 'pomodoro') {
-    $db = Database::getConnection();
-    $stmt = $db->prepare("SELECT COUNT(*) FROM pomodoro_sessions WHERE user_id = :userId AND DATE(completed_at) = CURDATE()");
-    $stmt->execute(['userId' => Auth::id() ?? 1]);
-    $cycles = (int)$stmt->fetchColumn();
-    $data = [
-        'csrf_token' => Auth::csrfToken(),
-        'pomoCycles' => $cycles
-    ];
+    $data = (new PomodoroController())->index();
 }
 
 $pageTitles = [

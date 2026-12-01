@@ -19,6 +19,8 @@ function getCsrfToken() {
         || document.getElementById('taskModalCsrf')?.value 
         || document.getElementById('categoryCsrf')?.value 
         || document.getElementById('dashboardCsrf')?.value 
+        || document.getElementById('pomodoroCsrf')?.value 
+        || document.getElementById('shareCsrf')?.value 
         || '';
 }
 
@@ -496,6 +498,7 @@ window.refreshNotifications = function(unreadCount) {
  * ===== HỆ THỐNG NHẮC NHỞ THÔNG MINH (SMART REMINDERS POLLER) =====
  */
 function initSmartReminders() {
+    if (!document.getElementById('topbarNotifBtn')) return;
     function checkReminders() {
         fetch('index.php?page=api-reminders-check')
             .then(res => res.json())
@@ -2090,24 +2093,169 @@ function initSettingsPage() {
  * ===== TRANG CHIA SẺ LỊCH (SHARE) =====
  */
 function initSharePage() {
+    const shareInput = document.getElementById('shareLinkInput');
     const btnCopy = document.getElementById('btnCopyShareLink');
+    const togglePublic = document.getElementById('togglePublicShare');
+    const toggleDetails = document.getElementById('togglePublicDetails');
+    const statusPill = document.getElementById('publicShareStatusPill');
+    const previewBtn = document.getElementById('btnPreviewPublicShare');
+    const regenBtn = document.getElementById('btnRegenerateShareLink');
+    const sharedUsersList = document.getElementById('sharedUsersList');
+    const sharedUsersEmpty = document.getElementById('sharedUsersEmpty');
+
+    const syncPublicShareUI = (publicShare, shareUrl) => {
+        if (shareUrl && shareInput) {
+            shareInput.value = shareUrl;
+        }
+        if (shareUrl && previewBtn) {
+            previewBtn.setAttribute('href', shareUrl);
+        }
+        if (publicShare && statusPill) {
+            const enabled = !!publicShare.is_enabled;
+            statusPill.textContent = enabled ? 'Đang bật' : 'Đang tắt';
+            statusPill.classList.toggle('is-on', enabled);
+            statusPill.classList.toggle('is-off', !enabled);
+            previewBtn?.classList.toggle('disabled', !enabled);
+        }
+    };
+
+    const savePublicSettings = async () => {
+        if (!togglePublic || !toggleDetails) return;
+        const csrf = getCsrfToken();
+        try {
+            const res = await fetch('index.php?page=api-share-public-toggle', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRF-Token': csrf
+                },
+                body: JSON.stringify({
+                    is_enabled: togglePublic.checked ? 1 : 0,
+                    show_details: toggleDetails.checked ? 1 : 0,
+                    csrf_token: csrf
+                })
+            });
+            const data = await res.json();
+            if (data.success) {
+                syncPublicShareUI(data.public_share, data.share_url);
+                window.Toast?.success(data.message || 'Đã cập nhật cài đặt chia sẻ.');
+            } else {
+                window.Toast?.error(data.message || 'Không thể lưu cài đặt chia sẻ.');
+            }
+        } catch (err) {
+            window.Toast?.error('Lỗi kết nối khi cập nhật cài đặt chia sẻ.');
+        }
+    };
+
+    togglePublic?.addEventListener('change', savePublicSettings);
+    toggleDetails?.addEventListener('change', savePublicSettings);
+
     btnCopy?.addEventListener('click', () => {
-        const link = document.getElementById('shareLinkInput')?.value;
+        const link = shareInput?.value;
         if (link && navigator.clipboard) {
             navigator.clipboard.writeText(link).then(() => {
                 window.Toast?.success('Đã sao chép liên kết chia sẻ lịch vào bộ nhớ tạm!');
             }).catch(() => {
+                shareInput?.select();
                 window.Toast?.info('Liên kết: ' + link);
             });
-        } else {
+        } else if (link) {
+            shareInput?.select();
+            document.execCommand?.('copy');
             window.Toast?.success('Đã sao chép liên kết chia sẻ lịch vào bộ nhớ tạm!');
         }
     });
 
+    regenBtn?.addEventListener('click', () => {
+        const doRegen = async () => {
+            const csrf = getCsrfToken();
+            try {
+                const res = await fetch('index.php?page=api-share-regenerate', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRF-Token': csrf
+                    },
+                    body: JSON.stringify({ csrf_token: csrf })
+                });
+                const data = await res.json();
+                if (data.success) {
+                    syncPublicShareUI(data.public_share, data.share_url);
+                    window.Toast?.success(data.message || 'Đã tạo liên kết công khai mới!');
+                } else {
+                    window.Toast?.error(data.message || 'Không thể tạo liên kết mới.');
+                }
+            } catch (err) {
+                window.Toast?.error('Lỗi kết nối khi đổi mã liên kết.');
+            }
+        };
+
+        if (window.Swal) {
+            Swal.fire({
+                title: 'Tạo liên kết công khai mới?',
+                text: 'Liên kết cũ sẽ ngừng hoạt động ngay lập tức và những người đang giữ link cũ sẽ không xem được nữa.',
+                icon: 'warning',
+                showCancelButton: true,
+                confirmButtonColor: '#c2410c',
+                cancelButtonColor: '#71717a',
+                confirmButtonText: 'Đổi link mới',
+                cancelButtonText: 'Hủy'
+            }).then(result => {
+                if (result.isConfirmed) doRegen();
+            });
+        } else {
+            doRegen();
+        }
+    });
+
+    const renderCollaboratorRow = (record) => {
+        if (!record || !sharedUsersList) return;
+        sharedUsersEmpty?.classList.add('d-none');
+
+        const existing = sharedUsersList.querySelector(`.share-user-row[data-share-id="${record.id}"]`);
+        const isEdit = record.role === 'edit';
+        const roleHtml = isEdit
+            ? '<span class="badge bg-primary-subtle text-primary border border-primary-subtle">Quyền chỉnh sửa</span>'
+            : '<span class="badge bg-secondary-subtle text-dark border">Chỉ xem</span>';
+
+        if (existing) {
+            const roleWrap = existing.querySelector('.share-role-wrap');
+            if (roleWrap) roleWrap.innerHTML = roleHtml;
+            const copyBtn = existing.querySelector('.btn-copy-collab-link');
+            if (copyBtn && record.share_url) copyBtn.dataset.url = record.share_url;
+            return;
+        }
+
+        const firstLetter = escapeHtml((record.shared_email || '?').charAt(0).toUpperCase());
+        const row = document.createElement('div');
+        row.className = 'd-flex align-items-center justify-content-between p-3 rounded border share-user-row';
+        row.style.background = 'var(--surface-2)';
+        row.dataset.shareId = String(record.id);
+        row.innerHTML = `
+            <div class="d-flex align-items-center gap-3">
+                <div class="avatar" style="width: 34px; height: 34px; font-size: 11px; background: #e0e7ff; color: #4338ca; font-weight: 700;">${firstLetter}</div>
+                <div>
+                    <strong class="d-block" style="font-size: 12px;">${escapeHtml(record.shared_email)}</strong>
+                    <small class="text-muted share-role-wrap">${roleHtml}</small>
+                </div>
+            </div>
+            <div class="d-flex align-items-center gap-2">
+                <button type="button" class="btn btn-sm btn-light btn-copy-collab-link" data-url="${escapeHtml(record.share_url || '')}" title="Sao chép liên kết riêng của cộng tác viên">
+                    <i class="fa-regular fa-copy"></i> Link
+                </button>
+                <button type="button" class="btn btn-sm btn-light text-danger btn-revoke-share" data-id="${Number(record.id)}" title="Hủy quyền chia sẻ">
+                    <i class="fa-solid fa-user-xmark"></i> Hủy
+                </button>
+            </div>
+        `;
+        sharedUsersEmpty?.insertAdjacentElement('afterend', row);
+    };
+
     const inviteForm = document.getElementById('inviteUserForm');
-    inviteForm?.addEventListener('submit', (e) => {
+    inviteForm?.addEventListener('submit', async (e) => {
         e.preventDefault();
-        const email = document.getElementById('inviteEmail')?.value.trim();
+        const email = document.getElementById('inviteEmail')?.value.trim() || '';
+        const role = document.getElementById('inviteRole')?.value || 'view';
         if (!email) {
             window.Toast?.warning('Vui lòng nhập địa chỉ email người nhận!', 'Thiếu thông tin');
             return;
@@ -2117,32 +2265,118 @@ function initSharePage() {
             return;
         }
 
-        window.Toast?.success(`Đã gửi lời mời chia sẻ lịch thành công tới ${email}!`);
-        inviteForm.reset();
+        const submitBtn = document.getElementById('btnSendInvite');
+        const origHtml = submitBtn?.innerHTML || '';
+        if (submitBtn) {
+            submitBtn.disabled = true;
+            submitBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin me-2"></i>Đang xử lý...';
+        }
+
+        const csrf = getCsrfToken();
+        try {
+            const res = await fetch('index.php?page=api-share-invite', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRF-Token': csrf
+                },
+                body: JSON.stringify({ email, role, csrf_token: csrf })
+            });
+            const data = await res.json();
+            if (data.success) {
+                if (data.share) renderCollaboratorRow(data.share);
+                if (data.email_sent) {
+                    window.Toast?.success(data.message || `Đã gửi email mời tới ${email}!`, 'Đã gửi email');
+                } else if (data.smtp_configured) {
+                    window.Toast?.warning(data.message || 'Đã lưu danh sách nhưng gửi email thất bại.', 'Cảnh báo SMTP');
+                } else {
+                    window.Toast?.info(data.message || `Đã lưu ${email} vào danh sách chia sẻ.`, 'Đã lưu danh sách');
+                }
+                inviteForm.reset();
+            } else {
+                window.Toast?.error(data.message || 'Không thể chia sẻ lịch.');
+            }
+        } catch (err) {
+            window.Toast?.error('Lỗi kết nối khi lưu lời mời chia sẻ.');
+        } finally {
+            if (submitBtn) {
+                submitBtn.disabled = false;
+                submitBtn.innerHTML = origHtml;
+            }
+        }
     });
 
-    document.querySelectorAll('.btn-revoke-share').forEach(btn => {
-        btn.addEventListener('click', (e) => {
+    sharedUsersList?.addEventListener('click', (e) => {
+        const copyBtn = e.target.closest('.btn-copy-collab-link');
+        if (copyBtn) {
             e.stopPropagation();
-            const row = btn.closest('.d-flex');
-            if (window.Swal) {
-                Swal.fire({
-                    title: 'Hủy quyền chia sẻ?',
-                    text: 'Người dùng này sẽ không thể xem hoặc chỉnh sửa lịch trình của bạn nữa.',
-                    icon: 'warning',
-                    showCancelButton: true,
-                    confirmButtonColor: '#e46e6e',
-                    cancelButtonColor: '#8589a5',
-                    confirmButtonText: 'Hủy chia sẻ',
-                    cancelButtonText: 'Đóng'
-                }).then(result => {
-                    if (result.isConfirmed) {
-                        row?.remove();
-                        window.Toast?.success('Đã hủy quyền chia sẻ lịch thành công!');
-                    }
-                });
+            const link = copyBtn.dataset.url || '';
+            if (!link) {
+                window.Toast?.warning('Chưa có liên kết riêng cho cộng tác viên này.');
+                return;
             }
-        });
+            if (navigator.clipboard?.writeText) {
+                navigator.clipboard.writeText(link).then(() => {
+                    window.Toast?.success('Đã sao chép liên kết truy cập riêng!');
+                }).catch(() => {
+                    window.prompt('Sao chép liên kết bên dưới:', link);
+                });
+            } else {
+                window.prompt('Sao chép liên kết bên dưới:', link);
+            }
+            return;
+        }
+
+        const btn = e.target.closest('.btn-revoke-share');
+        if (!btn) return;
+        e.stopPropagation();
+
+        const row = btn.closest('.share-user-row');
+        const shareId = Number(btn.dataset.id || row?.dataset.shareId || 0);
+        if (!shareId) return;
+
+        const doRevoke = async () => {
+            const csrf = getCsrfToken();
+            try {
+                const res = await fetch('index.php?page=api-share-revoke', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRF-Token': csrf
+                    },
+                    body: JSON.stringify({ id: shareId, csrf_token: csrf })
+                });
+                const data = await res.json();
+                if (data.success) {
+                    row?.remove();
+                    if (!sharedUsersList.querySelector('.share-user-row')) {
+                        sharedUsersEmpty?.classList.remove('d-none');
+                    }
+                    window.Toast?.success(data.message || 'Đã hủy quyền chia sẻ lịch thành công!');
+                } else {
+                    window.Toast?.error(data.message || 'Không thể hủy quyền chia sẻ.');
+                }
+            } catch (err) {
+                window.Toast?.error('Lỗi kết nối khi hủy quyền chia sẻ.');
+            }
+        };
+
+        if (window.Swal) {
+            Swal.fire({
+                title: 'Hủy quyền chia sẻ?',
+                text: 'Người dùng này sẽ không thể xem hoặc chỉnh sửa lịch trình của bạn nữa.',
+                icon: 'warning',
+                showCancelButton: true,
+                confirmButtonColor: '#dc2626',
+                cancelButtonColor: '#71717a',
+                confirmButtonText: 'Hủy chia sẻ',
+                cancelButtonText: 'Đóng'
+            }).then(result => {
+                if (result.isConfirmed) doRevoke();
+            });
+        } else {
+            doRevoke();
+        }
     });
 
     document.getElementById('btnOpenInviteModal')?.addEventListener('click', () => {
@@ -2163,75 +2397,232 @@ function initPomodoro() {
     const ring = document.querySelector('.timer-ring');
     const pomoCycles = document.getElementById('pomoCycles');
     const pomoProgress = document.getElementById('pomoProgressBar');
+    const pomoTodayMinutes = document.getElementById('pomoTodayMinutes');
+    const pomoAllTimeText = document.getElementById('pomoAllTimeText');
+    const pomoSideText = document.getElementById('pomoSideText');
+    const pomoHistoryTbody = document.getElementById('pomoHistoryTbody');
+    const pomoHistoryEmpty = document.getElementById('pomoHistoryEmpty');
+    const pomoHistoryTableWrap = document.getElementById('pomoHistoryTableWrap');
 
-    let duration = 25 * 60, remaining = duration, interval = null;
-    let completedCycles = 0;
+    let currentMode = 'focus';
+    let currentMinutes = 25;
+    let duration = 25 * 60;
+    let remaining = duration;
+    let interval = null;
+    let endTimeMs = null;
+    let isSaving = false;
+    let completedCycles = parseInt(pomoCycles?.textContent || '0', 10) || 0;
+
+    const getModeLabel = (mode) => {
+        if (mode === 'short_break') return 'Nghỉ ngắn';
+        if (mode === 'long_break') return 'Nghỉ dài';
+        return 'Tập trung';
+    };
+
+    const updateSummaryUI = (summary, allTime) => {
+        if (summary) {
+            const cycles = Number(summary.cycles ?? 0);
+            const goal = Math.max(1, Number(summary.goal ?? 4));
+            const minutes = Number(summary.total_minutes ?? 0);
+            const pct = Math.min(100, Number(summary.percent ?? Math.round((cycles / goal) * 100)));
+            completedCycles = cycles;
+            if (pomoCycles) pomoCycles.textContent = String(cycles);
+            if (pomoTodayMinutes) pomoTodayMinutes.textContent = String(minutes);
+            if (pomoProgress) pomoProgress.style.width = `${pct}%`;
+            if (pomoSideText) {
+                pomoSideText.textContent = cycles > 0
+                    ? `Bạn đã hoàn thành ${cycles} phiên tập trung (${minutes} phút) hôm nay! Hãy tiếp tục duy trì nhịp độ hiệu quả.`
+                    : 'Hoàn thành phiên đầu tiên để bắt đầu chuỗi tập trung hiệu quả của bạn hôm nay.';
+            }
+        }
+        if (allTime && pomoAllTimeText) {
+            pomoAllTimeText.textContent = `Tổng tích lũy: ${Number(allTime.cycles ?? 0)} phiên (${Number(allTime.total_minutes ?? 0)} phút)`;
+        }
+    };
+
+    const prependSessionRow = (session) => {
+        if (!session || !pomoHistoryTbody) return;
+        pomoHistoryEmpty?.classList.add('d-none');
+        pomoHistoryTableWrap?.classList.remove('d-none');
+
+        const badgeClass = session.mode === 'focus' ? 'is-focus' : 'is-break';
+        const tr = document.createElement('tr');
+        tr.dataset.id = String(session.id);
+        tr.innerHTML = `
+            <td class="pomo-id-cell">#${Number(session.id)}</td>
+            <td><span class="pomo-mode-pill ${badgeClass}">${escapeHtml(session.mode_label || getModeLabel(session.mode))}</span></td>
+            <td><strong>${Number(session.duration_minutes)} phút</strong></td>
+            <td class="text-muted">${escapeHtml(session.time_formatted || '')}</td>
+            <td class="text-end">
+                <button type="button" class="btn-pomo-del" data-id="${Number(session.id)}" title="Xóa bản ghi">
+                    <i class="fa-regular fa-trash-can"></i>
+                </button>
+            </td>
+        `;
+        pomoHistoryTbody.prepend(tr);
+    };
+
+    const saveSessionToDb = async () => {
+        if (isSaving) return;
+        isSaving = true;
+        try {
+            const csrf = getCsrfToken();
+            const res = await fetch('index.php?page=api-pomodoro-save', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRF-Token': csrf
+                },
+                body: JSON.stringify({
+                    duration_minutes: currentMinutes,
+                    mode: currentMode,
+                    csrf_token: csrf
+                })
+            });
+            const data = await res.json();
+            if (data.success) {
+                updateSummaryUI(data.summary, data.all_time);
+                if (data.session) prependSessionRow(data.session);
+                window.Toast?.success(data.message || 'Đã lưu phiên Pomodoro vào MySQL!', 'Pomodoro');
+            } else {
+                window.Toast?.error(data.message || 'Không thể lưu phiên Pomodoro vào CSDL.');
+            }
+        } catch (err) {
+            window.Toast?.error('Lỗi kết nối khi lưu phiên Pomodoro vào MySQL.');
+        } finally {
+            isSaving = false;
+        }
+    };
 
     const render = () => {
         const min = Math.floor(remaining / 60).toString().padStart(2, '0');
         const sec = (remaining % 60).toString().padStart(2, '0');
         display.textContent = `${min}:${sec}`;
-        const deg = ((duration - remaining) / duration) * 360;
-        ring.style.background = `conic-gradient(#7669ed ${deg}deg, var(--line) ${deg}deg)`;
+        const deg = duration > 0 ? ((duration - remaining) / duration) * 360 : 0;
+        if (ring) {
+            ring.style.background = `conic-gradient(var(--primary) ${deg}deg, var(--line) ${deg}deg)`;
+        }
     };
 
     const stop = () => {
         clearInterval(interval);
         interval = null;
-        start.innerHTML = '<i class="fa-solid fa-play me-2"></i>Bắt đầu';
+        endTimeMs = null;
+        if (start) start.innerHTML = '<i class="fa-solid fa-play me-2"></i>Bắt đầu';
     };
 
-    start.addEventListener('click', () => {
+    const handleComplete = () => {
+        stop();
+        remaining = 0;
+        render();
+        if (caption) caption.textContent = 'HOÀN THÀNH PHIÊN';
+        if (localStorage.getItem('personalCalendarSound') !== 'false') {
+            playNotificationChime();
+        }
+        saveSessionToDb();
+    };
+
+    start?.addEventListener('click', () => {
         if (interval) {
+            if (endTimeMs) {
+                remaining = Math.max(0, Math.ceil((endTimeMs - Date.now()) / 1000));
+            }
             stop();
-            caption.textContent = 'ĐÃ TẠM DỪNG';
-            window.Toast?.warning('Đã tạm dừng đồng hồ Pomodoro.');
+            if (caption) caption.textContent = 'ĐÃ TẠM DỪNG';
             return;
         }
 
-        caption.textContent = 'ĐANG TẬP TRUNG';
+        if (remaining <= 0) {
+            remaining = duration;
+        }
+
+        endTimeMs = Date.now() + remaining * 1000;
+        if (caption) {
+            caption.textContent = currentMode === 'focus' ? 'ĐANG TẬP TRUNG' : 'ĐANG NGHỈ NGƠI';
+        }
         start.innerHTML = '<i class="fa-solid fa-pause me-2"></i>Tạm dừng';
-        window.Toast?.info('Bắt đầu phiên tập trung! Hãy chú ý làm việc.', 'Pomodoro');
 
         interval = setInterval(() => {
-            if (remaining > 0) {
-                remaining--;
+            const left = Math.max(0, Math.ceil((endTimeMs - Date.now()) / 1000));
+            if (left > 0) {
+                remaining = left;
                 render();
             } else {
-                stop();
-                caption.textContent = 'HOÀN THÀNH PHIÊN';
-                completedCycles++;
-                if (pomoCycles) pomoCycles.textContent = completedCycles;
-                if (pomoProgress) {
-                    const pct = Math.min(100, (completedCycles / 4) * 100);
-                    pomoProgress.style.width = `${pct}%`;
-                }
-                if (localStorage.getItem('personalCalendarSound') !== 'false') {
-                    playNotificationChime();
-                }
-                window.Toast?.success('Tuyệt vời! Bạn đã hoàn thành một phiên tập trung.', 'Pomodoro');
+                handleComplete();
             }
-        }, 1000);
+        }, 250);
     });
 
-    reset.addEventListener('click', () => {
+    reset?.addEventListener('click', () => {
         stop();
         remaining = duration;
-        caption.textContent = 'SẴN SÀNG TẬP TRUNG?';
+        if (caption) caption.textContent = 'SẴN SÀNG TẬP TRUNG?';
         render();
-        window.Toast?.info('Đã đặt lại đồng hồ Pomodoro.');
     });
 
     document.querySelectorAll('.mode-btn').forEach(button => button.addEventListener('click', () => {
         stop();
         document.querySelectorAll('.mode-btn').forEach(item => item.classList.remove('active'));
         button.classList.add('active');
-        duration = Number(button.dataset.minutes) * 60;
+        currentMinutes = Number(button.dataset.minutes) || 25;
+        currentMode = button.dataset.mode || 'focus';
+        duration = currentMinutes * 60;
         remaining = duration;
-        caption.textContent = 'SẴN SÀNG TẬP TRUNG?';
+        if (caption) caption.textContent = currentMode === 'focus' ? 'SẴN SÀNG TẬP TRUNG?' : 'SẴN SÀNG NGHỈ NGƠI?';
         render();
-        window.Toast?.info(`Đã chuyển sang chế độ ${button.textContent.trim()}.`, 'Chế độ');
     }));
+
+    pomoHistoryTbody?.addEventListener('click', (e) => {
+        const btn = e.target.closest('.btn-pomo-del');
+        if (!btn) return;
+        const id = Number(btn.dataset.id);
+        if (!id) return;
+
+        const doDelete = async () => {
+            try {
+                const csrf = getCsrfToken();
+                const res = await fetch('index.php?page=api-pomodoro-delete', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRF-Token': csrf
+                    },
+                    body: JSON.stringify({ id, csrf_token: csrf })
+                });
+                const data = await res.json();
+                if (data.success) {
+                    btn.closest('tr')?.remove();
+                    if (pomoHistoryTbody.children.length === 0) {
+                        pomoHistoryTableWrap?.classList.add('d-none');
+                        pomoHistoryEmpty?.classList.remove('d-none');
+                    }
+                    updateSummaryUI(data.summary, data.all_time);
+                    window.Toast?.success(data.message || 'Đã xóa phiên Pomodoro.');
+                } else {
+                    window.Toast?.error(data.message || 'Không thể xóa bản ghi.');
+                }
+            } catch (err) {
+                window.Toast?.error('Lỗi kết nối khi xóa bản ghi Pomodoro.');
+            }
+        };
+
+        if (window.Swal) {
+            Swal.fire({
+                title: 'Xóa bản ghi phiên này?',
+                text: 'Số liệu thống kê Pomodoro sẽ được tính lại tương ứng.',
+                icon: 'warning',
+                showCancelButton: true,
+                confirmButtonColor: '#dc2626',
+                cancelButtonColor: '#71717a',
+                confirmButtonText: 'Xóa',
+                cancelButtonText: 'Hủy'
+            }).then(result => {
+                if (result.isConfirmed) doDelete();
+            });
+        } else {
+            doDelete();
+        }
+    });
 
     render();
 }
@@ -2458,7 +2849,8 @@ function initEventModalController() {
         if (repRow && repText) {
             const rType = props.repeat_type || 'none';
             if (repMap[rType]) {
-                repText.textContent = 'Lặp lại: ' + repMap[rType];
+                const isInstance = props.is_recur_instance ? ' (Chu kỳ lặp)' : ' (Sự kiện gốc)';
+                repText.textContent = 'Lặp lại: ' + repMap[rType] + isInstance;
                 repRow.style.display = 'flex';
             } else {
                 repRow.style.display = 'none';
@@ -2529,7 +2921,7 @@ function initEventModalController() {
         detailModal?.hide();
         const props = event.extendedProps || {};
 
-        document.getElementById('eventId').value = event.id;
+        document.getElementById('eventId').value = props.parent_id || event.id;
         document.getElementById('eventTitle').value = event.title || '';
         document.getElementById('eventCategory').value = props.category_id || '';
         document.getElementById('eventLocation').value = props.location || '';
@@ -2608,12 +3000,23 @@ function initEventModalController() {
         });
     }
 
+    function getActiveShareToken() {
+        return document.getElementById('calendar')?.dataset.shareToken
+            || document.getElementById('sharedCalendarToken')?.value
+            || '';
+    }
+
     function deleteEventApi(id) {
         const csrfToken = getCsrfToken();
-        fetch('index.php?page=api-event-delete', {
+        const shareToken = getActiveShareToken();
+        const deleteUrl = shareToken ? 'index.php?page=api-shared-event-delete' : 'index.php?page=api-event-delete';
+        const body = { id: id, csrf_token: csrfToken };
+        if (shareToken) body.share_token = shareToken;
+
+        fetch(deleteUrl, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ id: id, csrf_token: csrfToken })
+            body: JSON.stringify(body)
         })
         .then(res => res.json())
         .then(data => {
@@ -2663,7 +3066,8 @@ function initEventModalController() {
     btnDetailDelete?.addEventListener('click', () => {
         if (currentSelectedEvent) {
             detailModal?.hide();
-            confirmDeleteEvent(currentSelectedEvent.id);
+            const targetId = currentSelectedEvent.extendedProps?.parent_id || currentSelectedEvent.id;
+            confirmDeleteEvent(targetId);
         }
     });
 
@@ -2732,12 +3136,18 @@ function initEventModalController() {
             description: document.getElementById('eventDescription')?.value.trim() || ''
         };
 
+        const shareToken = getActiveShareToken();
+        if (shareToken) {
+            payload.share_token = shareToken;
+        }
+        const saveUrl = shareToken ? 'index.php?page=api-shared-event-save' : 'index.php?page=api-event-save';
+
         const submitBtn = document.getElementById('btnSaveEvent');
         const origBtnHtml = submitBtn.innerHTML;
         submitBtn.disabled = true;
         submitBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Đang lưu...';
 
-        fetch('index.php?page=api-event-save', {
+        fetch(saveUrl, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(payload)
@@ -2781,6 +3191,7 @@ function initFullCalendar() {
     if (!calendarEl || !window.FullCalendar) return;
 
     const csrfToken = getCsrfToken();
+    const shareToken = calendarEl.dataset.shareToken || document.getElementById('sharedCalendarToken')?.value || '';
 
     const formatToSqlDateTime = (date) => {
         const d = new Date(date);
@@ -2839,7 +3250,10 @@ function initFullCalendar() {
         },
         events: function(fetchInfo, successCallback, failureCallback) {
             const url = new URL('index.php', window.location.href);
-            url.searchParams.set('page', 'api-events');
+            url.searchParams.set('page', shareToken ? 'api-shared-events' : 'api-events');
+            if (shareToken) {
+                url.searchParams.set('token', shareToken);
+            }
             url.searchParams.set('start', fetchInfo.startStr);
             url.searchParams.set('end', fetchInfo.endStr);
             if (selectedCategoryId) {
@@ -2863,8 +3277,11 @@ function initFullCalendar() {
 
         eventContent: function(arg) {
             const cleanTime = arg.timeText ? (arg.timeText.match(/\b\d{1,2}:\d{2}\b/)?.[0] || arg.timeText) : '';
+            const props = arg.event.extendedProps || {};
+            const isRecur = props.repeat_type && props.repeat_type !== 'none';
+            const recurBadge = isRecur ? '<span class="fc-recur-badge" title="Lịch lặp lại" style="font-size: 10px; margin-right: 2px;">🔁</span>' : '';
             return {
-                html: `<div class="fc-event-time">${cleanTime}</div><div class="fc-event-title">${arg.event.title || ''}</div>`
+                html: `<div class="fc-event-time">${cleanTime}</div><div class="fc-event-title">${recurBadge}${escapeHtml(arg.event.title || '')}</div>`
             };
         },
 
@@ -3020,15 +3437,20 @@ function initFullCalendar() {
             end = event.end ? formatToSqlDateTime(event.end) : formatToSqlDateTime(new Date(event.start.getTime() + 3600000));
         }
 
-        fetch('index.php?page=api-event-time', {
+        const targetId = event.extendedProps?.parent_id || event.id;
+        const timeUrl = shareToken ? 'index.php?page=api-shared-event-time' : 'index.php?page=api-event-time';
+        const timeBody = {
+            id: targetId,
+            start_time: start,
+            end_time: end,
+            csrf_token: csrfToken
+        };
+        if (shareToken) timeBody.share_token = shareToken;
+
+        fetch(timeUrl, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                id: event.id,
-                start_time: start,
-                end_time: end,
-                csrf_token: csrfToken
-            })
+            body: JSON.stringify(timeBody)
         })
         .then(res => res.json())
         .then(data => {
