@@ -131,24 +131,12 @@ class EventController
         ];
     }
 
-    public function apiEvents(): void
+    /**
+     * Chuẩn hóa mảng sự kiện DB sang payload JSON của FullCalendar.
+     */
+    public static function formatCalendarPayload(array $events): array
     {
-        Auth::requireLogin();
-        header('Content-Type: application/json; charset=utf-8');
-
-        $userId = Auth::id();
-        $rawStart = is_string($_GET['start'] ?? null) ? $_GET['start'] : date('Y-m-01 00:00:00');
-        $rawEnd = is_string($_GET['end'] ?? null) ? $_GET['end'] : date('Y-m-t 23:59:59');
-
-        $startTs = strtotime($rawStart) ?: strtotime(date('Y-m-01 00:00:00'));
-        $endTs = strtotime($rawEnd) ?: strtotime(date('Y-m-t 23:59:59'));
-        $start = date('Y-m-d H:i:s', $startTs);
-        $end = date('Y-m-d H:i:s', $endTs);
-        $categoryId = is_scalar($_GET['category_id'] ?? null) && (int)$_GET['category_id'] > 0 ? (int)$_GET['category_id'] : null;
-
-        $events = $this->eventModel->getInRange($userId, $start, $end, $categoryId);
         $payload = [];
-
         foreach ($events as $item) {
             $color = $item['category_color'] ?: '#6658e8';
             $isMultiday = substr($item['start_time'], 0, 10) !== substr($item['end_time'], 0, 10);
@@ -166,22 +154,24 @@ class EventController
                 'borderColor'     => $color,
                 'textColor'       => '#ffffff',
                 'extendedProps'   => [
-                    'description'      => $item['description'] ?? '',
-                    'location'         => $item['location'] ?? '',
-                    'priority'         => $item['priority'],
-                    'status'           => $item['status'],
-                    'category_id'      => $item['category_id'],
-                    'category_name'    => $item['category_name'] ?? 'Chưa phân loại',
-                    'category_color'   => $color,
-                    'category_icon'    => $item['category_icon'] ?? 'fa-folder',
-                    'reminder_at'      => $item['reminder_at'] ? date('Y-m-d\TH:i', strtotime($item['reminder_at'])) : '',
-                    'reminder_minutes' => $item['reminder_minutes'] !== null ? (int)$item['reminder_minutes'] : null,
-                    'repeat_type'      => $item['repeat_type'] ?? 'none',
-                    'is_multiday'      => $isMultiday,
-                    'raw_start'        => date('Y-m-d\TH:i', strtotime($item['start_time'])),
-                    'raw_end'          => date('Y-m-d\TH:i', strtotime($item['end_time'])),
-                    'start_formatted'  => date('d/m/Y H:i', strtotime($item['start_time'])),
-                    'end_formatted'    => date('d/m/Y H:i', strtotime($item['end_time'])),
+                    'description'       => $item['description'] ?? '',
+                    'location'          => $item['location'] ?? '',
+                    'priority'          => $item['priority'],
+                    'status'            => $item['status'],
+                    'category_id'       => $item['category_id'],
+                    'category_name'     => $item['category_name'] ?? 'Chưa phân loại',
+                    'category_color'    => $color,
+                    'category_icon'     => $item['category_icon'] ?? 'fa-folder',
+                    'reminder_at'       => $item['reminder_at'] ? date('Y-m-d\TH:i', strtotime($item['reminder_at'])) : '',
+                    'reminder_minutes'  => $item['reminder_minutes'] !== null ? (int)$item['reminder_minutes'] : null,
+                    'repeat_type'       => $item['repeat_type'] ?? 'none',
+                    'is_recur_instance' => !empty($item['is_recur_instance']),
+                    'parent_id'         => (int)($item['parent_id'] ?? $item['id']),
+                    'is_multiday'       => $isMultiday,
+                    'raw_start'         => date('Y-m-d\TH:i', strtotime($item['start_time'])),
+                    'raw_end'           => date('Y-m-d\TH:i', strtotime($item['end_time'])),
+                    'start_formatted'   => date('d/m/Y H:i', strtotime($item['start_time'])),
+                    'end_formatted'     => date('d/m/Y H:i', strtotime($item['end_time'])),
                 ]
             ];
             if ($isAllDay) {
@@ -189,8 +179,26 @@ class EventController
             }
             $payload[] = $entry;
         }
+        return $payload;
+    }
 
-        echo json_encode($payload, JSON_UNESCAPED_UNICODE);
+    public function apiEvents(): void
+    {
+        Auth::requireLogin();
+        header('Content-Type: application/json; charset=utf-8');
+
+        $userId = Auth::id();
+        $rawStart = is_string($_GET['start'] ?? null) ? $_GET['start'] : date('Y-m-01 00:00:00');
+        $rawEnd = is_string($_GET['end'] ?? null) ? $_GET['end'] : date('Y-m-t 23:59:59');
+
+        $startTs = strtotime($rawStart) ?: strtotime(date('Y-m-01 00:00:00'));
+        $endTs = strtotime($rawEnd) ?: strtotime(date('Y-m-t 23:59:59'));
+        $start = date('Y-m-d H:i:s', $startTs);
+        $end = date('Y-m-d H:i:s', $endTs);
+        $categoryId = is_scalar($_GET['category_id'] ?? null) && (int)$_GET['category_id'] > 0 ? (int)$_GET['category_id'] : null;
+
+        $events = $this->eventModel->getInRange($userId, $start, $end, $categoryId);
+        echo json_encode(self::formatCalendarPayload($events), JSON_UNESCAPED_UNICODE);
         exit;
     }
 
@@ -200,7 +208,8 @@ class EventController
         header('Content-Type: application/json; charset=utf-8');
 
         $userId = Auth::id();
-        $id = is_scalar($_GET['id'] ?? null) ? (int)$_GET['id'] : 0;
+        $rawId = is_scalar($_GET['id'] ?? null) ? (string)$_GET['id'] : '';
+        $id = (int)explode('_recur_', $rawId)[0];
 
         if ($id <= 0) {
             echo json_encode(['success' => false, 'message' => 'ID không hợp lệ.']);
@@ -349,17 +358,27 @@ class EventController
             exit;
         }
 
+        $res = $this->saveForUser($userId, $input);
+        if (!empty($res['code']) && (int)$res['code'] !== 200) {
+            http_response_code((int)$res['code']);
+        }
+        echo json_encode($res['data'], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
+    /**
+     * Logic dùng chung lưu/tạo/cập nhật sự kiện theo user_id (cho chủ lịch và cộng tác viên quyền edit).
+     */
+    public function saveForUser(int $userId, array $input): array
+    {
         $id = is_scalar($input['id'] ?? null) && (int)$input['id'] > 0 ? (int)$input['id'] : null;
         $partialFlag = is_string($input['_partial'] ?? null) ? trim($input['_partial']) : '';
         $rawTitleCheck = is_string($input['title'] ?? null) ? trim($input['title']) : '';
 
-        // Xử lý cập nhật nhanh trạng thái công việc (Partial Status Update)
         if ($partialFlag === 'status' || ($id !== null && $rawTitleCheck === '' && isset($input['status']))) {
             $existing = $id ? $this->eventModel->findById($id, $userId) : null;
             if (!$existing) {
-                http_response_code(404);
-                echo json_encode(['success' => false, 'message' => 'Không tìm thấy lịch trình hoặc không có quyền thao tác.'], JSON_UNESCAPED_UNICODE);
-                exit;
+                return ['code' => 404, 'data' => ['success' => false, 'message' => 'Không tìm thấy lịch trình hoặc không có quyền thao tác.']];
             }
             $rawStatus = is_string($input['status'] ?? null) ? trim($input['status']) : '';
             $status = $rawStatus === 'completed' ? 'completed' : 'pending';
@@ -368,15 +387,13 @@ class EventController
                 if ($status !== 'completed') {
                     Event::resetReminder($userId, $id);
                 }
-                echo json_encode([
+                return ['code' => 200, 'data' => [
                     'success'      => true,
                     'unread_count' => Notification::countUnread($userId),
                     'message'      => $status === 'completed' ? 'Đã đánh dấu hoàn thành!' : 'Đã khôi phục trạng thái!'
-                ], JSON_UNESCAPED_UNICODE);
-            } else {
-                echo json_encode(['success' => false, 'message' => 'Không thể cập nhật trạng thái.'], JSON_UNESCAPED_UNICODE);
+                ]];
             }
-            exit;
+            return ['code' => 200, 'data' => ['success' => false, 'message' => 'Không thể cập nhật trạng thái.']];
         }
 
         $title = is_string($input['title'] ?? null) ? trim($input['title']) : '';
@@ -387,25 +404,19 @@ class EventController
         $priority = is_string($input['priority'] ?? null) ? trim($input['priority']) : 'medium';
         $status = is_string($input['status'] ?? null) ? trim($input['status']) : 'pending';
 
-        // Kiểm tra chống IDOR cho category_id
         $rawCat = $input['category_id'] ?? null;
         $categoryId = null;
         if ($rawCat !== null && $rawCat !== '' && $rawCat !== '0' && $rawCat !== 0) {
             if (!is_scalar($rawCat) || !preg_match('/^\d+$/', trim((string)$rawCat)) || (int)$rawCat <= 0) {
-                http_response_code(422);
-                echo json_encode(['success' => false, 'message' => 'Danh mục không hợp lệ.'], JSON_UNESCAPED_UNICODE);
-                exit;
+                return ['code' => 422, 'data' => ['success' => false, 'message' => 'Danh mục không hợp lệ.']];
             }
             $categoryId = (int)$rawCat;
             $catRow = $this->categoryModel->findById($categoryId);
             if (!$catRow || (int)($catRow['user_id'] ?? 0) !== $userId) {
-                http_response_code(403);
-                echo json_encode(['success' => false, 'message' => 'Danh mục không hợp lệ.'], JSON_UNESCAPED_UNICODE);
-                exit;
+                return ['code' => 403, 'data' => ['success' => false, 'message' => 'Danh mục không hợp lệ.']];
             }
         }
 
-        // Xử lý thời gian nhắc nhở thông minh
         $rawHasRem = $input['has_reminder'] ?? null;
         $hasReminder = is_scalar($rawHasRem) && !empty($rawHasRem) && $rawHasRem !== '0' && $rawHasRem !== 0;
         $reminderMinutes = null;
@@ -414,60 +425,40 @@ class EventController
         if ($hasReminder && isset($input['reminder_minutes']) && $input['reminder_minutes'] !== '' && $input['reminder_minutes'] !== null) {
             $rawRemMin = $input['reminder_minutes'];
             if (!is_int($rawRemMin) && !(is_string($rawRemMin) && preg_match('/^-?\d+$/', trim($rawRemMin)))) {
-                http_response_code(422);
-                echo json_encode(['success' => false, 'message' => 'Thời gian nhắc nhở không hợp lệ.'], JSON_UNESCAPED_UNICODE);
-                exit;
+                return ['code' => 422, 'data' => ['success' => false, 'message' => 'Thời gian nhắc nhở không hợp lệ.']];
             }
             $reminderMinutes = (int)trim((string)$rawRemMin);
             if ($reminderMinutes < 0 || $reminderMinutes > 43200) {
-                http_response_code(422);
-                echo json_encode(['success' => false, 'message' => 'Thời gian nhắc nhở phải từ 0 đến 43200 phút.'], JSON_UNESCAPED_UNICODE);
-                exit;
+                return ['code' => 422, 'data' => ['success' => false, 'message' => 'Thời gian nhắc nhở phải từ 0 đến 43200 phút.']];
             }
         } elseif ($hasReminder && is_string($input['reminder_at'] ?? null) && trim($input['reminder_at']) !== '') {
             $remTs = strtotime(trim($input['reminder_at']));
             if ($remTs === false) {
-                http_response_code(422);
-                echo json_encode(['success' => false, 'message' => 'Định dạng thời gian nhắc nhở không hợp lệ.'], JSON_UNESCAPED_UNICODE);
-                exit;
+                return ['code' => 422, 'data' => ['success' => false, 'message' => 'Định dạng thời gian nhắc nhở không hợp lệ.']];
             }
             $reminderAt = date('Y-m-d H:i:s', $remTs);
         }
 
         if ($title === '') {
-            http_response_code(422);
-            echo json_encode(['success' => false, 'message' => 'Vui lòng nhập đầy đủ tiêu đề lịch trình!'], JSON_UNESCAPED_UNICODE);
-            exit;
+            return ['code' => 422, 'data' => ['success' => false, 'message' => 'Vui lòng nhập đầy đủ tiêu đề lịch trình!']];
         }
-
         if (mb_strlen($title, 'UTF-8') > 180) {
-            http_response_code(422);
-            echo json_encode(['success' => false, 'message' => 'Tiêu đề không được vượt quá 180 ký tự.'], JSON_UNESCAPED_UNICODE);
-            exit;
+            return ['code' => 422, 'data' => ['success' => false, 'message' => 'Tiêu đề không được vượt quá 180 ký tự.']];
         }
-
         if (mb_strlen($location, 'UTF-8') > 255) {
-            http_response_code(422);
-            echo json_encode(['success' => false, 'message' => 'Địa điểm không được vượt quá 255 ký tự.'], JSON_UNESCAPED_UNICODE);
-            exit;
+            return ['code' => 422, 'data' => ['success' => false, 'message' => 'Địa điểm không được vượt quá 255 ký tự.']];
         }
-
         if (empty($startTime) || empty($endTime)) {
-            echo json_encode(['success' => false, 'message' => 'Vui lòng chọn thời gian bắt đầu và kết thúc.']);
-            exit;
+            return ['code' => 200, 'data' => ['success' => false, 'message' => 'Vui lòng chọn thời gian bắt đầu và kết thúc.']];
         }
 
         $startTimestamp = strtotime($startTime);
         $endTimestamp = strtotime($endTime);
-
         if (!$startTimestamp || !$endTimestamp) {
-            echo json_encode(['success' => false, 'message' => 'Định dạng ngày giờ không hợp lệ.']);
-            exit;
+            return ['code' => 200, 'data' => ['success' => false, 'message' => 'Định dạng ngày giờ không hợp lệ.']];
         }
-
         if ($endTimestamp <= $startTimestamp) {
-            echo json_encode(['success' => false, 'message' => 'Thời gian kết thúc phải diễn ra sau thời gian bắt đầu!']);
-            exit;
+            return ['code' => 200, 'data' => ['success' => false, 'message' => 'Thời gian kết thúc phải diễn ra sau thời gian bắt đầu!']];
         }
 
         $formattedStart = date('Y-m-d H:i:s', $startTimestamp);
@@ -478,12 +469,9 @@ class EventController
             $rawRepeat = 'none';
         }
         if (!in_array($rawRepeat, ['none', 'daily', 'weekly', 'monthly'], true)) {
-            http_response_code(422);
-            echo json_encode(['success' => false, 'message' => 'Chu kỳ lặp lại không hợp lệ.'], JSON_UNESCAPED_UNICODE);
-            exit;
+            return ['code' => 422, 'data' => ['success' => false, 'message' => 'Chu kỳ lặp lại không hợp lệ.']];
         }
 
-        // Tự động tính reminder_at từ reminder_minutes nếu có
         if ($reminderMinutes !== null) {
             $reminderAt = date('Y-m-d H:i:s', $startTimestamp - ($reminderMinutes * 60));
         }
@@ -505,36 +493,32 @@ class EventController
         if ($id) {
             $existing = $this->eventModel->findById($id, $userId);
             if (!$existing) {
-                echo json_encode(['success' => false, 'message' => 'Bạn không có quyền chỉnh sửa lịch trình này.']);
-                exit;
+                return ['code' => 200, 'data' => ['success' => false, 'message' => 'Bạn không có quyền chỉnh sửa lịch trình này.']];
             }
 
             $ok = $this->eventModel->update($id, $userId, $data);
             if ($ok) {
                 Event::resetReminder($userId, $id);
-                echo json_encode([
+                return ['code' => 200, 'data' => [
                     'success'      => true,
                     'id'           => $id,
                     'unread_count' => Notification::countUnread($userId),
                     'message'      => 'Cập nhật lịch trình thành công!'
-                ], JSON_UNESCAPED_UNICODE);
-            } else {
-                echo json_encode(['success' => false, 'message' => 'Lỗi khi lưu dữ liệu.']);
+                ]];
             }
-        } else {
-            $newId = $this->eventModel->create($userId, $data);
-            if ($newId) {
-                echo json_encode([
-                    'success'      => true,
-                    'message'      => 'Thêm lịch mới thành công!',
-                    'id'           => $newId,
-                    'unread_count' => Notification::countUnread($userId)
-                ], JSON_UNESCAPED_UNICODE);
-            } else {
-                echo json_encode(['success' => false, 'message' => 'Lỗi khi lưu lịch trình.']);
-            }
+            return ['code' => 200, 'data' => ['success' => false, 'message' => 'Lỗi khi lưu dữ liệu.']];
         }
-        exit;
+
+        $newId = $this->eventModel->create($userId, $data);
+        if ($newId) {
+            return ['code' => 200, 'data' => [
+                'success'      => true,
+                'message'      => 'Thêm lịch mới thành công!',
+                'id'           => $newId,
+                'unread_count' => Notification::countUnread($userId)
+            ]];
+        }
+        return ['code' => 200, 'data' => ['success' => false, 'message' => 'Lỗi khi lưu lịch trình.']];
     }
 
     public function updateTime(): void
@@ -556,48 +540,48 @@ class EventController
             exit;
         }
 
+        $res = $this->updateTimeForUser($userId, $input);
+        if (!empty($res['code']) && (int)$res['code'] !== 200) {
+            http_response_code((int)$res['code']);
+        }
+        echo json_encode($res['data'], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
+    public function updateTimeForUser(int $userId, array $input): array
+    {
         $id = is_scalar($input['id'] ?? null) ? (int)$input['id'] : 0;
         $startTime = is_string($input['start_time'] ?? null) ? trim($input['start_time']) : '';
         $endTime = is_string($input['end_time'] ?? null) ? trim($input['end_time']) : '';
 
         if ($id <= 0 || $startTime === '' || $endTime === '') {
-            http_response_code(422);
-            echo json_encode(['success' => false, 'message' => 'Dữ liệu không đầy đủ.'], JSON_UNESCAPED_UNICODE);
-            exit;
+            return ['code' => 422, 'data' => ['success' => false, 'message' => 'Dữ liệu không đầy đủ.']];
         }
 
         $startTs = strtotime($startTime);
         $endTs = strtotime($endTime);
-
         if (!$startTs || !$endTs || $endTs <= $startTs) {
-            http_response_code(422);
-            echo json_encode(['success' => false, 'message' => 'Thời gian không hợp lệ. Giờ kết thúc phải sau giờ bắt đầu.'], JSON_UNESCAPED_UNICODE);
-            exit;
+            return ['code' => 422, 'data' => ['success' => false, 'message' => 'Thời gian không hợp lệ. Giờ kết thúc phải sau giờ bắt đầu.']];
         }
 
         $existing = $this->eventModel->findById($id, $userId);
         if (!$existing) {
-            http_response_code(404);
-            echo json_encode(['success' => false, 'message' => 'Không tìm thấy lịch trình hoặc không có quyền thao tác.'], JSON_UNESCAPED_UNICODE);
-            exit;
+            return ['code' => 404, 'data' => ['success' => false, 'message' => 'Không tìm thấy lịch trình hoặc không có quyền thao tác.']];
         }
 
         $ok = $this->eventModel->updateTime($id, $userId, date('Y-m-d H:i:s', $startTs), date('Y-m-d H:i:s', $endTs));
         if ($ok) {
             Event::resetReminder($userId, $id);
-            // Đồng bộ trạng thái: nếu sự kiện trước đó ở quá khứ đã completed mà được dời đến hôm nay hoặc tương lai, tự động reset về pending để xuất hiện trên trang Hôm nay
             if (($existing['status'] ?? '') === 'completed' && $startTs >= strtotime(date('Y-m-d 00:00:00'))) {
                 $this->eventModel->updateStatus($id, $userId, 'pending');
             }
-            echo json_encode([
+            return ['code' => 200, 'data' => [
                 'success'      => true,
                 'unread_count' => Notification::countUnread($userId),
                 'message'      => 'Cập nhật thời gian thành công!'
-            ], JSON_UNESCAPED_UNICODE);
-        } else {
-            echo json_encode(['success' => false, 'message' => 'Không thể lưu dữ liệu thời gian.'], JSON_UNESCAPED_UNICODE);
+            ]];
         }
-        exit;
+        return ['code' => 200, 'data' => ['success' => false, 'message' => 'Không thể lưu dữ liệu thời gian.']];
     }
 
     public function delete(): void
@@ -619,31 +603,35 @@ class EventController
             exit;
         }
 
+        $res = $this->deleteForUser($userId, $input);
+        if (!empty($res['code']) && (int)$res['code'] !== 200) {
+            http_response_code((int)$res['code']);
+        }
+        echo json_encode($res['data'], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
+    public function deleteForUser(int $userId, array $input): array
+    {
         $id = is_scalar($input['id'] ?? null) ? (int)$input['id'] : 0;
         if ($id <= 0) {
-            http_response_code(422);
-            echo json_encode(['success' => false, 'message' => 'ID không hợp lệ.'], JSON_UNESCAPED_UNICODE);
-            exit;
+            return ['code' => 422, 'data' => ['success' => false, 'message' => 'ID không hợp lệ.']];
         }
 
         $existing = $this->eventModel->findById($id, $userId);
         if (!$existing) {
-            http_response_code(404);
-            echo json_encode(['success' => false, 'message' => 'Không tìm thấy lịch trình hoặc bạn không có quyền xóa.'], JSON_UNESCAPED_UNICODE);
-            exit;
+            return ['code' => 404, 'data' => ['success' => false, 'message' => 'Không tìm thấy lịch trình hoặc bạn không có quyền xóa.']];
         }
 
         $ok = $this->eventModel->delete($id, $userId);
         if ($ok) {
-            echo json_encode([
+            return ['code' => 200, 'data' => [
                 'success'      => true,
                 'unread_count' => Notification::countUnread($userId),
                 'message'      => 'Xóa lịch thành công!'
-            ], JSON_UNESCAPED_UNICODE);
-        } else {
-            echo json_encode(['success' => false, 'message' => 'Không thể xóa lịch trình.'], JSON_UNESCAPED_UNICODE);
+            ]];
         }
-        exit;
+        return ['code' => 200, 'data' => ['success' => false, 'message' => 'Không thể xóa lịch trình.']];
     }
 
     public function apiCategorySave(): void
