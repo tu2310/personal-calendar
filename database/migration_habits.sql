@@ -1,6 +1,4 @@
 -- Personal Calendar - Habits Tracking Migration
-USE personal_calendar;
-
 CREATE TABLE IF NOT EXISTS `habits` (
   `id` int unsigned NOT NULL AUTO_INCREMENT,
   `user_id` int unsigned NOT NULL,

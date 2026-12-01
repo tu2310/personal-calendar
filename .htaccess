@@ -1,0 +1,18 @@
+# Bảo mật thư mục gốc trên Apache / InfinityFree
+Options -Indexes
+
+# Chặn truy cập trình duyệt trực tiếp vào .env, .git và các file cấu hình
+<FilesMatch "(^\.env(\..*)?$|^\.git|^\.htaccess$|^package(-lock)?\.json$|^README\.md$)">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order allow,deny
+        Deny from all
+    </IfModule>
+</FilesMatch>
+
+# Chặn truy cập trực tiếp qua URL vào mã nguồn nội bộ & file SQL
+<IfModule mod_alias.c>
+    RedirectMatch 403 ^/(app|database|scripts|tests|docs)(/|$)
+</IfModule>
