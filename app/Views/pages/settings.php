@@ -119,19 +119,12 @@ $csrfToken = $data['csrf_token'] ?? '';
                     </div>
                     <input class="form-check-input ms-0" type="checkbox" role="switch" id="prefSound" checked style="width: 38px; height: 20px;">
                 </div>
-                <div class="mb-3 form-check form-switch ps-0 d-flex justify-content-between align-items-center py-2 border-bottom">
+                <div class="mb-4 form-check form-switch ps-0 d-flex justify-content-between align-items-center py-2 border-bottom">
                     <div>
                         <strong class="d-block" style="font-size: 12px;">Thông báo Toast nổi</strong>
                         <small class="text-muted">Hiển thị thẻ Toast góc trên bên phải khi đến giờ nhắc lịch</small>
                     </div>
                     <input class="form-check-input ms-0" type="checkbox" role="switch" id="prefReminder" checked style="width: 38px; height: 20px;">
-                </div>
-                <div class="mb-4 form-check form-switch ps-0 d-flex justify-content-between align-items-center py-2 border-bottom">
-                    <div>
-                        <strong class="d-block" style="font-size: 12px;">Đếm ngược tự động Pomodoro</strong>
-                        <small class="text-muted">Tự động bắt đầu giờ nghỉ sau khi kết thúc phiên làm việc</small>
-                    </div>
-                    <input class="form-check-input ms-0" type="checkbox" role="switch" id="prefAutoRest" style="width: 38px; height: 20px;">
                 </div>
                 <button type="submit" class="btn btn-primary-soft" id="btnSavePreferences">
                     <i class="fa-solid fa-floppy-disk me-2"></i>Lưu tùy chọn cài đặt

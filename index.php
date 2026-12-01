@@ -323,7 +323,7 @@ if ($page === 'today') {
 $allowed = [
     'dashboard', 'calendar', 'week', 'month', 'agenda',
     'tasks', 'upcoming', 'habits', 'share',
-    'pomodoro', 'trash', 'settings'
+    'trash', 'settings'
 ];
 
 if (!in_array($page, $allowed, true)) {

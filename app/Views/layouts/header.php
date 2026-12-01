@@ -78,7 +78,6 @@ $initial = mb_strtoupper(mb_substr($currentUserName, 0, 1, 'UTF-8'));
                 ['calendar', 'fa-calendar-days', 'Lịch'],
                 ['tasks', 'fa-circle-check', 'Tasks'],
                 ['upcoming', 'fa-calendar-plus', 'Sắp tới'],
-                ['pomodoro', 'fa-stopwatch', 'Pomodoro'],
             ];
             foreach ($menus as [$key, $icon, $label]):
                 $isActive = ($key === 'calendar')
