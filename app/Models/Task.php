@@ -23,7 +23,7 @@ class Task
                        ELSE 0 
                    END AS is_overdue
             FROM tasks t
-            LEFT JOIN categories c ON t.category_id = c.id AND c.user_id = t.user_id
+            LEFT JOIN categories c ON t.category_id = c.id AND (c.user_id = t.user_id OR c.user_id IS NULL)
             WHERE t.user_id = :userId AND t.deleted_at IS NULL
         ";
         $params = ['userId' => $userId];
@@ -106,7 +106,7 @@ class Task
                        ELSE 0 
                    END AS is_overdue
             FROM tasks t
-            LEFT JOIN categories c ON t.category_id = c.id AND c.user_id = t.user_id
+            LEFT JOIN categories c ON t.category_id = c.id AND (c.user_id = t.user_id OR c.user_id IS NULL)
             WHERE t.user_id = :userId
               AND t.deleted_at IS NULL
               AND (
@@ -131,7 +131,7 @@ class Task
                    COALESCE(NULLIF(c.icon, ''), 'fa-folder') AS category_icon,
                    0 AS is_overdue
             FROM tasks t
-            LEFT JOIN categories c ON t.category_id = c.id AND c.user_id = t.user_id
+            LEFT JOIN categories c ON t.category_id = c.id AND (c.user_id = t.user_id OR c.user_id IS NULL)
             WHERE t.user_id = :userId
               AND t.deleted_at IS NULL
               AND t.due_date IS NOT NULL
@@ -157,7 +157,7 @@ class Task
                        ELSE 0 
                    END AS is_overdue
             FROM tasks t
-            LEFT JOIN categories c ON t.category_id = c.id AND c.user_id = t.user_id
+            LEFT JOIN categories c ON t.category_id = c.id AND (c.user_id = t.user_id OR c.user_id IS NULL)
             WHERE t.id = :id AND t.user_id = :userId AND t.deleted_at IS NULL
             LIMIT 1
         ");
@@ -315,7 +315,7 @@ class Task
         $stmt = $this->db->prepare("
             SELECT t.*, c.name AS category_name, c.color AS category_color
             FROM tasks t
-            LEFT JOIN categories c ON t.category_id = c.id AND c.user_id = t.user_id
+            LEFT JOIN categories c ON t.category_id = c.id AND (c.user_id = t.user_id OR c.user_id IS NULL)
             WHERE t.user_id = :userId AND t.deleted_at IS NOT NULL
             ORDER BY t.deleted_at DESC, t.id DESC
         ");
@@ -430,7 +430,7 @@ class Task
         $stmt = $this->db->prepare("
             SELECT t.*, c.name AS category_name, c.color AS category_color, COALESCE(NULLIF(c.icon, ''), 'fa-folder') AS category_icon
             FROM tasks t
-            LEFT JOIN categories c ON t.category_id = c.id AND c.user_id = t.user_id
+            LEFT JOIN categories c ON t.category_id = c.id AND (c.user_id = t.user_id OR c.user_id IS NULL)
             WHERE t.user_id = :userId AND t.deleted_at IS NULL
             ORDER BY t.created_at DESC
         ");

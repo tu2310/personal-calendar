@@ -3592,3 +3592,165 @@ body.dark .tasks-page-row.is-overdue {
 
 
 
+
+
+/* ===== ADMIN PANEL & RBAC STYLES ===== */
+.admin-badge-mini {
+    display: inline-block;
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 0.4px;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: var(--primary-soft);
+    color: var(--primary);
+    text-transform: uppercase;
+    vertical-align: middle;
+}
+
+.admin-summary-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 14px 18px;
+}
+
+.admin-summary-metrics {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 18px;
+    font-size: 12px;
+    color: var(--text-secondary);
+}
+
+.admin-summary-metrics strong {
+    color: var(--text);
+    font-size: 14px;
+}
+
+.admin-pill-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    font-weight: 600;
+    padding: 4px 10px;
+    border-radius: 999px;
+}
+
+.admin-pill-badge.is-danger {
+    background: var(--danger-soft);
+    color: var(--danger);
+}
+
+.admin-pill-badge.is-neutral {
+    background: var(--surface-2);
+    color: var(--muted);
+}
+
+.admin-pill-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: currentColor;
+}
+
+.admin-table th {
+    background: var(--surface-2);
+    color: var(--text-secondary);
+    font-size: 11px;
+    font-weight: 600;
+    padding: 11px 16px;
+    border-bottom: 1px solid var(--line);
+    white-space: nowrap;
+}
+
+.admin-table td {
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--line);
+    color: var(--text);
+    background: transparent;
+}
+
+.admin-table tbody tr:last-child td {
+    border-bottom: 0;
+}
+
+.admin-user-avatar {
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+    background: var(--surface-2);
+    border: 1px solid var(--line);
+    color: var(--text);
+    font-weight: 700;
+    font-size: 12px;
+    display: grid;
+    place-items: center;
+    flex: none;
+}
+
+.admin-role-badge,
+.admin-status-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 11px;
+    font-weight: 600;
+    padding: 3px 9px;
+    border-radius: 6px;
+    white-space: nowrap;
+}
+
+.admin-role-badge.is-admin {
+    background: var(--primary-soft);
+    color: var(--primary);
+}
+
+.admin-role-badge.is-user {
+    background: var(--surface-2);
+    color: var(--text-secondary);
+}
+
+.admin-status-badge.is-active {
+    background: var(--positive-soft);
+    color: var(--positive);
+}
+
+.admin-status-badge.is-banned {
+    background: var(--danger-soft);
+    color: var(--danger);
+}
+
+.admin-top-user-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: var(--surface-2);
+    border: 1px solid var(--line);
+}
+
+.admin-rank-badge {
+    width: 24px;
+    height: 24px;
+    border-radius: 999px;
+    background: var(--primary-soft);
+    color: var(--primary);
+    font-size: 11px;
+    font-weight: 700;
+    display: grid;
+    place-items: center;
+    flex: none;
+}
+
+.sys-icon-btn.active {
+    background: var(--primary) !important;
+    border-color: var(--primary) !important;
+    color: #ffffff !important;
+}

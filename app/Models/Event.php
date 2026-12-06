@@ -16,7 +16,7 @@ class Event
         $stmt = $this->db->prepare("
             SELECT e.*, c.name AS category_name, c.color AS category_color, COALESCE(NULLIF(c.icon, ''), 'fa-folder') AS category_icon
             FROM events e
-            LEFT JOIN categories c ON e.category_id = c.id AND c.user_id = e.user_id
+            LEFT JOIN categories c ON e.category_id = c.id AND (c.user_id = e.user_id OR c.user_id IS NULL)
             WHERE e.user_id = :userId AND e.deleted_at IS NULL
             ORDER BY e.start_time ASC
         ");
@@ -29,7 +29,7 @@ class Event
         $sql = "
             SELECT e.*, c.name AS category_name, c.color AS category_color, COALESCE(NULLIF(c.icon, ''), 'fa-folder') AS category_icon
             FROM events e
-            LEFT JOIN categories c ON e.category_id = c.id AND c.user_id = e.user_id
+            LEFT JOIN categories c ON e.category_id = c.id AND (c.user_id = e.user_id OR c.user_id IS NULL)
             WHERE e.user_id = :userId AND e.deleted_at IS NULL
               AND e.start_time <= :end
               AND (e.repeat_type != 'none' OR e.end_time >= :start)
@@ -207,7 +207,7 @@ class Event
         $stmt = $this->db->prepare("
             SELECT e.*, c.name AS category_name, c.color AS category_color, COALESCE(NULLIF(c.icon, ''), 'fa-folder') AS category_icon
             FROM events e
-            LEFT JOIN categories c ON e.category_id = c.id AND c.user_id = e.user_id
+            LEFT JOIN categories c ON e.category_id = c.id AND (c.user_id = e.user_id OR c.user_id IS NULL)
             WHERE e.id = :id AND e.user_id = :userId AND e.deleted_at IS NULL
             LIMIT 1
         ");
@@ -379,7 +379,7 @@ class Event
         $stmt = $this->db->prepare("
             SELECT e.*, c.name AS category_name, c.color AS category_color
             FROM events e
-            LEFT JOIN categories c ON e.category_id = c.id AND c.user_id = e.user_id
+            LEFT JOIN categories c ON e.category_id = c.id AND (c.user_id = e.user_id OR c.user_id IS NULL)
             WHERE e.user_id = :userId AND e.deleted_at IS NOT NULL
             ORDER BY e.deleted_at DESC, e.id DESC
         ");
@@ -441,7 +441,7 @@ class Event
         $stmt = $this->db->prepare("
             SELECT e.*, c.name AS category_name, c.color AS category_color, COALESCE(NULLIF(c.icon, ''), 'fa-folder') AS category_icon
             FROM events e
-            LEFT JOIN categories c ON e.category_id = c.id AND c.user_id = e.user_id
+            LEFT JOIN categories c ON e.category_id = c.id AND (c.user_id = e.user_id OR c.user_id IS NULL)
             WHERE e.user_id = :userId AND e.deleted_at IS NULL
               AND e.start_time <= :todayEndTs
               AND (e.repeat_type != 'none' OR DATE(e.end_time) >= :todayStart)
@@ -462,7 +462,7 @@ class Event
         $stmt = $this->db->prepare("
             SELECT e.*, c.name AS category_name, c.color AS category_color, COALESCE(NULLIF(c.icon, ''), 'fa-folder') AS category_icon
             FROM events e
-            LEFT JOIN categories c ON e.category_id = c.id AND c.user_id = e.user_id
+            LEFT JOIN categories c ON e.category_id = c.id AND (c.user_id = e.user_id OR c.user_id IS NULL)
             WHERE e.user_id = :userId
               AND e.deleted_at IS NULL
               AND e.status NOT IN ('completed', 'cancelled')
@@ -485,7 +485,7 @@ class Event
         $stmt = $this->db->prepare("
             SELECT e.*, c.name AS category_name, c.color AS category_color, COALESCE(NULLIF(c.icon, ''), 'fa-folder') AS category_icon
             FROM events e
-            LEFT JOIN categories c ON e.category_id = c.id AND c.user_id = e.user_id
+            LEFT JOIN categories c ON e.category_id = c.id AND (c.user_id = e.user_id OR c.user_id IS NULL)
             WHERE e.user_id = :userId
               AND e.deleted_at IS NULL
               AND (
@@ -510,7 +510,7 @@ class Event
         $stmt = $this->db->prepare("
             SELECT e.*, c.name AS category_name, c.color AS category_color, COALESCE(NULLIF(c.icon, ''), 'fa-folder') AS category_icon
             FROM events e
-            LEFT JOIN categories c ON e.category_id = c.id AND c.user_id = e.user_id
+            LEFT JOIN categories c ON e.category_id = c.id AND (c.user_id = e.user_id OR c.user_id IS NULL)
             WHERE e.user_id = :userId AND e.deleted_at IS NULL
               AND e.start_time >= :now
             ORDER BY e.start_time ASC
@@ -535,7 +535,7 @@ class Event
         $stmt = $db->prepare("
             SELECT e.*, c.name AS category_name, c.color AS category_color
             FROM events e
-            LEFT JOIN categories c ON e.category_id = c.id AND c.user_id = e.user_id
+            LEFT JOIN categories c ON e.category_id = c.id AND (c.user_id = e.user_id OR c.user_id IS NULL)
             LEFT JOIN reminders r ON r.event_id = e.id AND r.user_id = e.user_id AND r.is_sent = 1
             WHERE e.user_id = :userId
               AND e.deleted_at IS NULL
@@ -709,7 +709,7 @@ class Event
         $stmt = $this->db->prepare("
             SELECT e.*, c.name AS category_name, c.color AS category_color, COALESCE(NULLIF(c.icon, ''), 'fa-folder') AS category_icon
             FROM events e
-            LEFT JOIN categories c ON e.category_id = c.id AND c.user_id = e.user_id
+            LEFT JOIN categories c ON e.category_id = c.id AND (c.user_id = e.user_id OR c.user_id IS NULL)
             WHERE e.user_id = :userId AND e.deleted_at IS NULL
             ORDER BY e.start_time DESC
         ");

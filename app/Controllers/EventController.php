@@ -412,7 +412,7 @@ class EventController
             }
             $categoryId = (int)$rawCat;
             $catRow = $this->categoryModel->findById($categoryId);
-            if (!$catRow || (int)($catRow['user_id'] ?? 0) !== $userId) {
+            if (!$catRow || ($catRow['user_id'] !== null && (int)$catRow['user_id'] !== $userId)) {
                 return ['code' => 403, 'data' => ['success' => false, 'message' => 'Danh mục không hợp lệ.']];
             }
         }

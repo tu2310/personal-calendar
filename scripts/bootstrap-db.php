@@ -113,6 +113,8 @@ function ensureColumn(PDO $pdo, string $table, string $column, string $definitio
     }
 }
 
+ensureColumn($pdo, 'users', 'role', "`role` ENUM('user','admin') NOT NULL DEFAULT 'user' AFTER `avatar`");
+ensureColumn($pdo, 'users', 'status', "`status` ENUM('active','banned') NOT NULL DEFAULT 'active' AFTER `role`");
 ensureColumn($pdo, 'categories', 'icon', "`icon` VARCHAR(50) NOT NULL DEFAULT 'fa-folder' AFTER `color`");
 ensureColumn($pdo, 'events', 'reminder_minutes', "`reminder_minutes` INT NULL DEFAULT NULL AFTER `reminder_at`");
 ensureColumn($pdo, 'events', 'repeat_type', "`repeat_type` ENUM('none','daily','weekly','monthly') NOT NULL DEFAULT 'none' AFTER `reminder_minutes`");
@@ -146,11 +148,12 @@ function indexExists(PDO $pdo, string $table, string $indexName): bool
 
 function ensureIndex(PDO $pdo, string $table, string $indexName, array $columns, bool $unique = false): void
 {
-    $allowedTables = ['notifications', 'reminders'];
+    $allowedTables = ['notifications', 'reminders', 'users'];
     $allowedIndexes = [
         'idx_notif_user_ref_created',
         'idx_notif_user_read_created',
         'uniq_reminders_user_event',
+        'idx_users_role_status',
     ];
     $allowedColumns = [
         'user_id',
@@ -159,6 +162,8 @@ function ensureIndex(PDO $pdo, string $table, string $indexName, array $columns,
         'created_at',
         'is_read',
         'event_id',
+        'role',
+        'status',
     ];
     if (empty($columns) || !in_array($table, $allowedTables, true) || !in_array($indexName, $allowedIndexes, true)) {
         throw new InvalidArgumentException('Invalid table, index, or empty column list.');
@@ -253,6 +258,28 @@ $pdo->exec("
 ");
 
 $user1Exists = (bool)$pdo->query("SELECT id FROM users WHERE id = 1")->fetchColumn();
+$adminCount = (int)$pdo->query("SELECT COUNT(*) FROM users WHERE role = 'admin'")->fetchColumn();
+if ($adminCount === 0) {
+    $pdo->exec("UPDATE `users` SET `role` = 'admin', `status` = 'active' WHERE `email` = 'admin' OR `id` = 1 ORDER BY (`email` = 'admin') DESC, `id` ASC LIMIT 1");
+}
+
+ensureIndex($pdo, 'users', 'idx_users_role_status', ['role', 'status']);
+
+if (tableExists($pdo, 'categories')) {
+    $catColStmt = $pdo->prepare(
+        "SELECT IS_NULLABLE FROM INFORMATION_SCHEMA.COLUMNS
+         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'categories' AND COLUMN_NAME = 'user_id'"
+    );
+    $catColStmt->execute();
+    if (strtoupper((string)$catColStmt->fetchColumn()) === 'NO') {
+        $pdo->exec("ALTER TABLE `categories` MODIFY COLUMN `user_id` int unsigned DEFAULT NULL");
+    }
+    $sysCatCount = (int)$pdo->query("SELECT COUNT(*) FROM `categories` WHERE `user_id` IS NULL")->fetchColumn();
+    if ($sysCatCount === 0) {
+        $pdo->exec("UPDATE `categories` SET `user_id` = NULL WHERE `user_id` = 1 AND `id` BETWEEN 1 AND 7");
+    }
+}
+
 $habitCount = (int)$pdo->query("SELECT COUNT(*) FROM habits")->fetchColumn();
 if ($user1Exists && $habitCount === 0) {
     $insH = $pdo->prepare("INSERT INTO habits (user_id, name, description, frequency, target_per_week, color) VALUES (1, ?, ?, ?, ?, ?)");

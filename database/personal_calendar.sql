@@ -32,7 +32,7 @@ CREATE TABLE `assignments` (
 DROP TABLE IF EXISTS `categories`;
 CREATE TABLE `categories` (
   `id` int unsigned NOT NULL AUTO_INCREMENT,
-  `user_id` int unsigned NOT NULL,
+  `user_id` int unsigned DEFAULT NULL,
   `name` varchar(80) COLLATE utf8mb4_unicode_ci NOT NULL,
   `color` char(7) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '#64748b',
   `icon` varchar(50) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'fa-folder',
@@ -44,13 +44,13 @@ CREATE TABLE `categories` (
 
 -- Dữ liệu thực tế cho bảng `categories`
 INSERT INTO `categories` (`id`, `user_id`, `name`, `color`, `icon`, `created_at`) VALUES
-('1', '1', 'Họp & Khách hàng', '#5b52e0', 'fa-handshake', '2026-11-21 08:10:36'),
-('2', '1', 'Công việc & Dự án', '#38bdf8', 'fa-briefcase', '2026-11-21 08:10:36'),
-('3', '1', 'Thiết kế & Sáng tạo', '#f43f5e', 'fa-palette', '2026-11-21 08:10:36'),
-('4', '1', 'Cá nhân & Gia đình', '#10b981', 'fa-house-user', '2026-11-21 08:10:36'),
-('5', '1', 'Học tập & Kỹ năng', '#f59e0b', 'fa-graduation-cap', '2026-11-21 08:10:36'),
-('6', '1', 'Sức khỏe & Thể thao', '#06b6d4', 'fa-heart-pulse', '2026-11-21 08:10:36'),
-('7', '1', 'Tài chính & Đầu tư', '#8b5cf6', 'fa-wallet', '2026-11-21 08:10:36');
+('1', NULL, 'Họp & Khách hàng', '#5b52e0', 'fa-handshake', '2026-11-21 08:10:36'),
+('2', NULL, 'Công việc & Dự án', '#38bdf8', 'fa-briefcase', '2026-11-21 08:10:36'),
+('3', NULL, 'Thiết kế & Sáng tạo', '#f43f5e', 'fa-palette', '2026-11-21 08:10:36'),
+('4', NULL, 'Cá nhân & Gia đình', '#10b981', 'fa-house-user', '2026-11-21 08:10:36'),
+('5', NULL, 'Học tập & Kỹ năng', '#f59e0b', 'fa-graduation-cap', '2026-11-21 08:10:36'),
+('6', NULL, 'Sức khỏe & Thể thao', '#06b6d4', 'fa-heart-pulse', '2026-11-21 08:10:36'),
+('7', NULL, 'Tài chính & Đầu tư', '#8b5cf6', 'fa-wallet', '2026-11-21 08:10:36');
 
 -- --------------------------------------------------------
 -- Cấu trúc bảng `events`
@@ -246,14 +246,17 @@ CREATE TABLE `users` (
   `email` varchar(190) COLLATE utf8mb4_unicode_ci NOT NULL,
   `password` varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL,
   `avatar` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `role` enum('user','admin') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'user',
+  `status` enum('active','banned') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'active',
   `created_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
-  UNIQUE KEY `email` (`email`)
+  UNIQUE KEY `email` (`email`),
+  KEY `idx_users_role_status` (`role`,`status`)
 ) ENGINE=InnoDB AUTO_INCREMENT=7 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- Dữ liệu thực tế cho bảng `users` (tài khoản mặc định: admin / admin)
-INSERT INTO `users` (`id`, `name`, `email`, `password`, `avatar`, `created_at`) VALUES
-('1', 'Nguyễn Quang Tú', 'admin', '$2y$10$Vb9yK3ovIVB4CNuSd2WZt.7tCTdM32RfzlpWpojKoCML1x8JuiCua', NULL, '2026-11-09 20:17:32');
+INSERT INTO `users` (`id`, `name`, `email`, `password`, `avatar`, `role`, `status`, `created_at`) VALUES
+('1', 'Nguyễn Quang Tú', 'admin', '$2y$10$Vb9yK3ovIVB4CNuSd2WZt.7tCTdM32RfzlpWpojKoCML1x8JuiCua', NULL, 'admin', 'active', '2026-11-09 20:17:32');
 
 -- --------------------------------------------------------
 -- Cấu trúc bảng `habits` & `habit_logs`

@@ -5,6 +5,7 @@
 class Auth
 {
     private static bool $initialized = false;
+    private static bool $synced = false;
 
     public static function init(): void
     {
@@ -21,11 +22,14 @@ class Auth
         self::init();
         session_regenerate_id(true);
         $_SESSION['user'] = [
-            'id' => (int)$user['id'],
-            'name' => $user['name'],
-            'email' => $user['email'],
-            'avatar' => $user['avatar'] ?? null
+            'id'     => (int)$user['id'],
+            'name'   => $user['name'],
+            'email'  => $user['email'],
+            'avatar' => $user['avatar'] ?? null,
+            'role'   => $user['role'] ?? 'user',
+            'status' => $user['status'] ?? 'active'
         ];
+        self::$synced = true;
     }
 
     public static function logout(): void
@@ -63,6 +67,87 @@ class Auth
     {
         self::init();
         return isset($_SESSION['user']['id']) ? (int)$_SESSION['user']['id'] : null;
+    }
+
+    public static function role(): string
+    {
+        self::init();
+        $role = $_SESSION['user']['role'] ?? 'user';
+        return $role === 'admin' ? 'admin' : 'user';
+    }
+
+    public static function isAdmin(): bool
+    {
+        return self::check() && self::role() === 'admin';
+    }
+
+    /**
+     * Đồng bộ lại role và status từ CSDL để khóa tài khoản / đổi quyền có hiệu lực tức thì.
+     */
+    public static function syncSessionUser(PDO $db): bool
+    {
+        self::init();
+        if (self::$synced) {
+            return self::check();
+        }
+        self::$synced = true;
+
+        $uid = self::id();
+        if (!$uid) {
+            return false;
+        }
+
+        $stmt = $db->prepare("SELECT id, name, email, avatar, role, status FROM users WHERE id = :id LIMIT 1");
+        $stmt->execute(['id' => $uid]);
+        $fresh = $stmt->fetch();
+
+        if (!$fresh) {
+            if (PHP_SAPI === 'cli') {
+                return true;
+            }
+            self::logout();
+            return false;
+        }
+
+        if (($fresh['status'] ?? 'active') === 'banned') {
+            self::logout();
+            self::setFlash('error', 'Tài khoản của bạn đã bị khóa bởi Quản trị viên.');
+            self::setFlash('toast', [
+                'type'    => 'error',
+                'title'   => 'Tài khoản bị khóa',
+                'message' => 'Tài khoản của bạn đã bị khóa bởi Quản trị viên.'
+            ]);
+            return false;
+        }
+
+        $_SESSION['user'] = [
+            'id'     => (int)$fresh['id'],
+            'name'   => $fresh['name'],
+            'email'  => $fresh['email'],
+            'avatar' => $fresh['avatar'] ?? null,
+            'role'   => ($fresh['role'] ?? 'user') === 'admin' ? 'admin' : 'user',
+            'status' => 'active'
+        ];
+        return true;
+    }
+
+    public static function requireAdmin(bool $isApi = false): void
+    {
+        self::requireLogin();
+        if (!self::isAdmin()) {
+            if ($isApi) {
+                http_response_code(403);
+                header('Content-Type: application/json; charset=utf-8');
+                echo json_encode([
+                    'success' => false,
+                    'message' => 'Bạn không có quyền truy cập chức năng Quản trị.'
+                ], JSON_UNESCAPED_UNICODE);
+                exit;
+            }
+            self::setFlash('error', 'Bạn không có quyền truy cập khu vực Quản trị.');
+            header('Location: index.php?page=dashboard');
+            exit;
+        }
     }
 
     public static function requireLogin(): void
