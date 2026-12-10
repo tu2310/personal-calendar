@@ -110,8 +110,9 @@ $jsAppVer = @file_exists('public/assets/js/app.js') ? filemtime('public/assets/j
                 <input type="hidden" id="sharedCalendarToken" value="<?= htmlspecialchars($tokenParam, ENT_QUOTES, 'UTF-8') ?>">
                 <?php
                 $data = [
-                    'categories' => $categories,
-                    'csrf_token' => $csrfToken,
+                    'categories'      => $categories,
+                    'csrf_token'      => $csrfToken,
+                    'is_collaborator' => true,
                 ];
                 require __DIR__ . '/../partials/calendar_toolbar.php';
                 ?>

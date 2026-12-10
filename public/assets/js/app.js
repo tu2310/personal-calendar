@@ -100,6 +100,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // 5. Toggle trạng thái công việc (Đánh dấu hoàn thành / Khôi phục)
     initTaskCheckboxes();
+    initCompletedTodayModal();
 
     // 6. Biểu đồ hàng tuần trên Dashboard / Thống kê
     initWeeklyChart();
@@ -135,6 +136,7 @@ document.addEventListener('DOMContentLoaded', () => {
     initTasksPage();
     initCategoriesPage();
     initSettingsPage();
+    initScopedShareManager();
     initSharePage();
     initPomodoro();
     initEventModalController();
@@ -623,12 +625,15 @@ function updateTodayProgressUI() {
 
     const overdueChip = document.getElementById('todayOverdueChip');
     if (overdueChip && timeline) {
-        const remainingOverdue = timeline.querySelectorAll('.today-row[data-is-overdue="1"]:not(.is-done):not(.is-peel-removed)').length;
-        if (remainingOverdue > 0) {
-            overdueChip.style.display = 'inline-flex';
-            overdueChip.innerHTML = `<span class="today-overdue-dot"></span>${remainingOverdue} quá hạn`;
-        } else {
-            overdueChip.style.display = 'none';
+        const totalOverdueRows = timeline.querySelectorAll('.today-row[data-is-overdue="1"]').length;
+        if (totalOverdueRows > 0) {
+            const remainingOverdue = timeline.querySelectorAll('.today-row[data-is-overdue="1"]:not(.is-done):not(.is-peel-removed)').length;
+            if (remainingOverdue > 0) {
+                overdueChip.style.display = 'inline-flex';
+                overdueChip.innerHTML = `<span class="today-overdue-dot"></span>${remainingOverdue} quá hạn`;
+            } else {
+                overdueChip.style.display = 'none';
+            }
         }
     }
 }
@@ -793,7 +798,8 @@ function initTaskCheckboxes() {
             if (!taskId) return;
 
             const isTask = check.dataset.isTask !== '0';
-            const lockKey = `${isTask ? 't' : 'e'}_${taskId}`;
+            const occDate = (check.dataset.occurrenceDate || '').trim();
+            const lockKey = `${isTask ? 't' : 'e'}_${taskId}_${occDate}`;
 
             // Chống spam / đụng ID giữa task và event
             if (activeTaskUpdates.has(lockKey)) {
@@ -801,26 +807,39 @@ function initTaskCheckboxes() {
                 return;
             }
             activeTaskUpdates.add(lockKey);
-
-            // 1. Cập nhật giao diện ngay lập tức (Optimistic UI)
-            if (row) {
-                row.classList.toggle('is-done', isChecked);
-                row.dataset.status = isChecked ? 'completed' : 'pending';
-                updateTaskOverdueUI(row, isChecked);
-
-                if (row.closest('#todayTimelineList') && isChecked) {
-                    startTodayRowPeelAndDrop(row);
-                }
-
-                if (typeof window.checkAndFilterTaskRow === 'function') {
-                    window.checkAndFilterTaskRow(row);
-                }
-            }
-            updateTodayProgressUI();
+            check.disabled = true;
 
             const csrf = getCsrfToken();
 
-            // 2. Gửi request cập nhật Database qua AJAX
+            // Helper chỉ cập nhật giao diện sau khi server xác nhận ghi DB thành công
+            const applyConfirmedStatusUI = (data) => {
+                if (row) {
+                    row.classList.toggle('is-done', isChecked);
+                    row.dataset.status = isChecked ? 'completed' : 'pending';
+                    updateTaskOverdueUI(row, isChecked);
+
+                    if (row.closest('#todayTimelineList') && isChecked) {
+                        startTodayRowPeelAndDrop(row);
+                    }
+
+                    if (typeof window.checkAndFilterTaskRow === 'function') {
+                        window.checkAndFilterTaskRow(row);
+                    }
+                }
+                updateTodayProgressUI();
+                window.refreshNotifications?.(data.unread_count);
+                window.refreshCompletedTodayProgress?.();
+                if (!isTask && window.appCalendar) {
+                    window.appCalendar.refetchEvents();
+                }
+            };
+
+            const rollbackUnconfirmed = (msg) => {
+                check.checked = !isChecked;
+                window.Toast?.error(msg);
+            };
+
+            // Gửi request cập nhật Database qua AJAX và chờ xác nhận từ server
             if (isTask) {
                 fetch('index.php?page=api-task-status', {
                     method: 'POST',
@@ -834,25 +853,26 @@ function initTaskCheckboxes() {
                         csrf_token: csrf
                     })
                 })
-                .then(res => res.json())
+                .then(res => {
+                    if (!res.ok) throw new Error('HTTP_' + res.status);
+                    return res.json();
+                })
                 .then(data => {
                     if (data.success) {
+                        applyConfirmedStatusUI(data);
                         if (data.stats) updateTaskStatsUI(data.stats);
-                        window.refreshNotifications?.(data.unread_count);
-
                         if (typeof window.triggerTasksFilter === 'function') {
                             window.triggerTasksFilter();
                         }
                     } else {
-                        revertTaskCheckboxState(row, check, isChecked);
-                        window.Toast?.error(data.message || 'Không thể cập nhật đầu việc.');
+                        rollbackUnconfirmed(data.message || 'Không thể cập nhật đầu việc.');
                     }
                 })
                 .catch(() => {
-                    revertTaskCheckboxState(row, check, isChecked);
-                    window.Toast?.error('Lỗi kết nối khi cập nhật đầu việc.');
+                    rollbackUnconfirmed('Lỗi kết nối khi cập nhật đầu việc.');
                 })
                 .finally(() => {
+                    check.disabled = false;
                     activeTaskUpdates.delete(lockKey);
                 });
             } else {
@@ -865,24 +885,27 @@ function initTaskCheckboxes() {
                     body: new URLSearchParams({
                         id: taskId,
                         status: isChecked ? 'completed' : 'pending',
+                        occurrence_date: occDate || getTodayYmd(),
                         csrf_token: csrf,
                         _partial: 'status'
                     })
                 })
-                .then(res => res.json())
+                .then(res => {
+                    if (!res.ok) throw new Error('HTTP_' + res.status);
+                    return res.json();
+                })
                 .then(data => {
                     if (data.success) {
-                        window.refreshNotifications?.(data.unread_count);
+                        applyConfirmedStatusUI(data);
                     } else {
-                        revertTaskCheckboxState(row, check, isChecked);
-                        window.Toast?.error(data.message || 'Không thể cập nhật trạng thái.');
+                        rollbackUnconfirmed(data.message || 'Không thể cập nhật trạng thái.');
                     }
                 })
                 .catch(() => {
-                    revertTaskCheckboxState(row, check, isChecked);
-                    window.Toast?.error('Lỗi kết nối khi cập nhật lịch trình.');
+                    rollbackUnconfirmed('Lỗi kết nối khi cập nhật lịch trình.');
                 })
                 .finally(() => {
+                    check.disabled = false;
                     activeTaskUpdates.delete(lockKey);
                 });
             }
@@ -912,6 +935,203 @@ function revertTaskCheckboxState(row, check, isChecked) {
         }
     }
     updateTodayProgressUI();
+}
+
+/**
+ * ===== MODAL DANH SÁCH CÔNG VIỆC ĐÃ HOÀN THÀNH HÔM NAY (DASHBOARD) =====
+ */
+function initCompletedTodayModal() {
+    const strip = document.getElementById('todayProgressBarWrap');
+    const modalEl = document.getElementById('completedTodayModal');
+    if (!strip || !modalEl || !window.bootstrap) return;
+
+    const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
+    const listEl = document.getElementById('completedTodayList');
+    const emptyEl = document.getElementById('completedTodayEmpty');
+    const modalDoneEl = document.getElementById('completedModalDone');
+    const modalTotalEl = document.getElementById('completedModalTotal');
+    let needsDashboardReload = false;
+
+    const renderCompletedItems = (progress = {}, items = []) => {
+        const done = Number(progress.done ?? items.length) || 0;
+        const total = Number(progress.total ?? done) || 0;
+        const pct = total > 0 ? Math.round((done / total) * 100) : 0;
+
+        if (modalDoneEl) modalDoneEl.textContent = String(done);
+        if (modalTotalEl) modalTotalEl.textContent = String(total);
+
+        // Đồng bộ thanh thống kê trên Dashboard
+        const timeline = document.getElementById('todayTimelineList');
+        const checkedInDom = timeline ? timeline.querySelectorAll('.task-check:checked').length : 0;
+        strip.dataset.initialDone = String(Math.max(0, done - checkedInDom));
+        strip.dataset.total = String(total);
+
+        const doneEl = document.getElementById('todayDoneCount');
+        const totalEl = document.getElementById('todayTotalCount');
+        const fillEl = document.getElementById('todayProgressFill');
+        if (doneEl) doneEl.textContent = String(done);
+        if (totalEl) totalEl.textContent = String(total);
+        if (fillEl) {
+            fillEl.style.width = `${pct}%`;
+            fillEl.setAttribute('aria-valuenow', String(pct));
+        }
+
+        if (!listEl || !emptyEl) return;
+        if (!Array.isArray(items) || items.length === 0) {
+            listEl.innerHTML = '';
+            listEl.classList.add('d-none');
+            emptyEl.classList.remove('d-none');
+            return;
+        }
+
+        emptyEl.classList.add('d-none');
+        listEl.classList.remove('d-none');
+        listEl.innerHTML = items.map((item, idx) => {
+            const id = Number(item.id || 0);
+            const isTask = item.is_task ? '1' : '0';
+            const occDateAttr = escapeHtml(item.occurrence_date || '');
+            const title = escapeHtml(item.title || '');
+            const execDate = escapeHtml(item.execution_date || '');
+            const compTime = item.completed_time
+                ? `<span><i class="fa-regular fa-clock me-1"></i>Hoàn thành lúc ${escapeHtml(item.completed_time)}</span>`
+                : '';
+
+            return `
+                <li class="completed-today-item" data-id="${id}" data-is-task="${isTask}" data-occurrence-date="${occDateAttr}">
+                    <button type="button"
+                            class="completed-toggle-btn js-uncomplete-today-item"
+                            data-id="${id}"
+                            data-is-task="${isTask}"
+                            data-occurrence-date="${occDateAttr}"
+                            title="Bỏ đánh dấu hoàn thành"
+                            aria-label="Bỏ hoàn thành ${title}">
+                        <i class="fa-solid fa-circle-check"></i>
+                    </button>
+                    <div class="completed-today-copy">
+                        <div class="completed-today-title">
+                            <span class="completed-index">${idx + 1}.</span>
+                            <span>${title}</span>
+                        </div>
+                        <div class="completed-today-meta">
+                            <span><i class="fa-regular fa-calendar me-1"></i>Ngày thực hiện: ${execDate}</span>
+                            ${compTime}
+                        </div>
+                    </div>
+                </li>
+            `;
+        }).join('');
+    };
+
+    const fetchCompletedToday = async () => {
+        try {
+            const res = await fetch('index.php?page=api-dashboard-completed-today');
+            if (!res.ok) return;
+            const data = await res.json();
+            if (data.success) {
+                renderCompletedItems(data.progress || {}, data.items || []);
+            }
+        } catch {
+            // Giữ nguyên dữ liệu SSR hiện có nếu mạng tạm gián đoạn
+        }
+    };
+
+    window.refreshCompletedTodayProgress = fetchCompletedToday;
+
+    const openModal = () => {
+        const doneEl = document.getElementById('todayDoneCount');
+        const totalEl = document.getElementById('todayTotalCount');
+        if (modalDoneEl && doneEl) modalDoneEl.textContent = doneEl.textContent;
+        if (modalTotalEl && totalEl) modalTotalEl.textContent = totalEl.textContent;
+        modal.show();
+        fetchCompletedToday();
+    };
+
+    strip.addEventListener('click', (e) => {
+        if (e.target.closest('#todayOverdueChip')) return;
+        openModal();
+    });
+
+    strip.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+            if (e.target.closest('#todayOverdueChip')) return;
+            e.preventDefault();
+            openModal();
+        }
+    });
+
+    // Cho phép bỏ hoàn thành trực tiếp bên trong Modal và đồng bộ ngay Dashboard + DB
+    listEl?.addEventListener('click', async (e) => {
+        const btn = e.target.closest('.js-uncomplete-today-item');
+        if (!btn || btn.disabled) return;
+
+        const id = Number(btn.dataset.id || 0);
+        const isTask = btn.dataset.isTask === '1';
+        if (!id) return;
+
+        btn.disabled = true;
+        const csrf = getCsrfToken();
+
+        try {
+            let res;
+            if (isTask) {
+                res = await fetch('index.php?page=api-task-status', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrf },
+                    body: JSON.stringify({ id, status: 'pending', csrf_token: csrf })
+                });
+            } else {
+                res = await fetch('index.php?page=api-event-save', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'X-CSRF-TOKEN': csrf },
+                    body: new URLSearchParams({
+                        id: String(id),
+                        status: 'pending',
+                        occurrence_date: btn.dataset.occurrenceDate || getTodayYmd(),
+                        csrf_token: csrf,
+                        _partial: 'status'
+                    })
+                });
+            }
+
+            const data = await res.json();
+            if (!data.success) {
+                btn.disabled = false;
+                window.Toast?.error(data.message || 'Không thể cập nhật trạng thái.');
+                return;
+            }
+
+            // Nếu mục này đang nằm sẵn trong DOM #todayTimelineList (vừa tick xong), khôi phục luôn trên DOM
+            const timeline = document.getElementById('todayTimelineList');
+            const existingRow = timeline?.querySelector(`.today-row[data-id="${id}"][data-is-task="${isTask ? '1' : '0'}"]`);
+            if (existingRow) {
+                clearTodayRowPeelTimers(existingRow);
+                existingRow.classList.remove('is-peeling-drop', 'is-peel-collapsing', 'is-peel-removed', 'is-done');
+                existingRow.dataset.status = 'pending';
+                existingRow.style.removeProperty('max-height');
+                const cb = existingRow.querySelector('.task-check');
+                if (cb) cb.checked = false;
+                updateTaskOverdueUI(existingRow, false);
+                timeline.classList.remove('d-none');
+                document.getElementById('todayAllDoneState')?.classList.add('d-none');
+                syncTodayFirstVisibleRow();
+            } else {
+                needsDashboardReload = true;
+            }
+
+            await fetchCompletedToday();
+            window.Toast?.info('Đã chuyển công việc về trạng thái chưa hoàn thành.');
+        } catch {
+            btn.disabled = false;
+            window.Toast?.error('Lỗi kết nối khi cập nhật trạng thái.');
+        }
+    });
+
+    modalEl.addEventListener('hidden.bs.modal', () => {
+        if (needsDashboardReload) {
+            needsDashboardReload = false;
+            window.location.reload();
+        }
+    });
 }
 
 /**
@@ -2383,6 +2603,424 @@ function initSharePage() {
         document.getElementById('inviteEmail')?.focus();
         window.Toast?.info('Vui lòng điền email và quyền hạn ở khung bên dưới để gửi lời mời.');
     });
+
+    // Quản lý đường dẫn chia sẻ từng sự kiện & theo ngày trên trang Chia sẻ lịch
+    const scopedList = document.getElementById('scopedShareLinksList');
+    const scopedEmpty = document.getElementById('scopedShareLinksEmpty');
+    const btnDeleteAllScoped = document.getElementById('btnDeleteAllScopedLinks');
+
+    btnDeleteAllScoped?.addEventListener('click', () => {
+        if (!scopedList?.querySelector('.scoped-share-row')) return;
+
+        const runDeleteAll = async () => {
+            const csrf = getCsrfToken();
+            btnDeleteAllScoped.disabled = true;
+            try {
+                const res = await fetch('index.php?page=api-share-link-delete-all', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
+                    body: JSON.stringify({ csrf_token: csrf })
+                });
+                const data = await res.json();
+                if (data.success) {
+                    scopedList.querySelectorAll('.scoped-share-row').forEach(r => r.remove());
+                    scopedEmpty?.classList.remove('d-none');
+                    window.Toast?.success(data.message || 'Đã xóa toàn bộ đường dẫn chia sẻ.');
+                } else {
+                    btnDeleteAllScoped.disabled = false;
+                    window.Toast?.error(data.message || 'Không thể xóa đường dẫn chia sẻ.');
+                }
+            } catch {
+                btnDeleteAllScoped.disabled = false;
+                window.Toast?.error('Lỗi kết nối khi xóa toàn bộ đường dẫn chia sẻ.');
+            }
+        };
+
+        if (window.Swal) {
+            Swal.fire({
+                title: 'Xóa tất cả đường dẫn chia sẻ?',
+                text: 'Toàn bộ đường dẫn chia sẻ sự kiện và theo ngày sẽ bị xóa vĩnh viễn và ngừng hoạt động ngay.',
+                icon: 'warning',
+                showCancelButton: true,
+                confirmButtonColor: '#dc2626',
+                cancelButtonColor: '#71717a',
+                confirmButtonText: 'Xóa tất cả',
+                cancelButtonText: 'Hủy'
+            }).then((r) => { if (r.isConfirmed) runDeleteAll(); });
+        } else {
+            runDeleteAll();
+        }
+    });
+
+    const copyTextWithFeedback = (text) => {
+        if (!text) return;
+        if (navigator.clipboard?.writeText) {
+            navigator.clipboard.writeText(text).then(() => {
+                window.Toast?.success('Đã sao chép đường dẫn chia sẻ!');
+            }).catch(() => window.prompt('Sao chép đường dẫn bên dưới:', text));
+        } else {
+            window.prompt('Sao chép đường dẫn bên dưới:', text);
+        }
+    };
+
+    scopedList?.addEventListener('click', (e) => {
+        const copyBtn = e.target.closest('.btn-copy-scoped-link');
+        if (copyBtn) {
+            copyTextWithFeedback(copyBtn.dataset.url || '');
+            return;
+        }
+
+        const revokeBtn = e.target.closest('.btn-revoke-scoped-link');
+        if (revokeBtn) {
+            const row = revokeBtn.closest('.scoped-share-row');
+            const id = Number(revokeBtn.dataset.id || row?.dataset.linkId || 0);
+            if (!id) return;
+
+            const runRevoke = async () => {
+                const csrf = getCsrfToken();
+                try {
+                    const res = await fetch('index.php?page=api-share-link-revoke', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
+                        body: JSON.stringify({ id, csrf_token: csrf })
+                    });
+                    const data = await res.json();
+                    if (data.success) {
+                        const pill = row?.querySelector('.js-scoped-status-pill');
+                        if (pill) {
+                            pill.textContent = 'Đã thu hồi';
+                            pill.classList.remove('is-on');
+                            pill.classList.add('is-off');
+                        }
+                        row?.querySelector('.btn-copy-scoped-link')?.setAttribute('disabled', 'disabled');
+                        row?.querySelector('.js-scoped-preview-btn')?.classList.add('disabled');
+                        revokeBtn.remove();
+                        window.Toast?.success(data.message || 'Đã thu hồi đường dẫn chia sẻ.');
+                    } else {
+                        window.Toast?.error(data.message || 'Không thể thu hồi đường dẫn.');
+                    }
+                } catch {
+                    window.Toast?.error('Lỗi kết nối khi thu hồi đường dẫn.');
+                }
+            };
+
+            if (window.Swal) {
+                Swal.fire({
+                    title: 'Thu hồi đường dẫn chia sẻ?',
+                    text: 'Người nhận sẽ thấy thông báo "Đường dẫn chia sẻ không còn khả dụng" và không thể xem tiếp.',
+                    icon: 'warning',
+                    showCancelButton: true,
+                    confirmButtonColor: '#dc2626',
+                    cancelButtonColor: '#71717a',
+                    confirmButtonText: 'Thu hồi ngay',
+                    cancelButtonText: 'Hủy'
+                }).then((r) => { if (r.isConfirmed) runRevoke(); });
+            } else {
+                runRevoke();
+            }
+            return;
+        }
+
+        const regenBtn = e.target.closest('.btn-regen-scoped-link');
+        if (regenBtn) {
+            const row = regenBtn.closest('.scoped-share-row');
+            const id = Number(regenBtn.dataset.id || row?.dataset.linkId || 0);
+            if (!id) return;
+
+            const runRegen = async () => {
+                const csrf = getCsrfToken();
+                try {
+                    const res = await fetch('index.php?page=api-share-link-regenerate', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
+                        body: JSON.stringify({ id, csrf_token: csrf })
+                    });
+                    const data = await res.json();
+                    if (data.success) {
+                        window.Toast?.success(data.message || 'Đã tạo đường dẫn mới!');
+                        setTimeout(() => window.location.reload(), 650);
+                    } else {
+                        window.Toast?.error(data.message || 'Không thể tạo đường dẫn mới.');
+                    }
+                } catch {
+                    window.Toast?.error('Lỗi kết nối khi tạo lại đường dẫn.');
+                }
+            };
+
+            if (window.Swal) {
+                Swal.fire({
+                    title: 'Tạo đường dẫn mới?',
+                    text: 'Link cũ sẽ ngừng hoạt động ngay lập tức và được thay bằng link mới.',
+                    icon: 'question',
+                    showCancelButton: true,
+                    confirmButtonColor: '#c2410c',
+                    cancelButtonColor: '#71717a',
+                    confirmButtonText: 'Tạo link mới',
+                    cancelButtonText: 'Hủy'
+                }).then((r) => { if (r.isConfirmed) runRegen(); });
+            } else {
+                runRegen();
+            }
+            return;
+        }
+
+        const delBtn = e.target.closest('.btn-delete-scoped-link');
+        if (delBtn) {
+            const row = delBtn.closest('.scoped-share-row');
+            const id = Number(delBtn.dataset.id || row?.dataset.linkId || 0);
+            if (!id) return;
+
+            const runDelete = async () => {
+                const csrf = getCsrfToken();
+                try {
+                    const res = await fetch('index.php?page=api-share-link-delete', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
+                        body: JSON.stringify({ id, csrf_token: csrf })
+                    });
+                    const data = await res.json();
+                    if (data.success) {
+                        row?.remove();
+                        if (!scopedList.querySelector('.scoped-share-row')) {
+                            scopedEmpty?.classList.remove('d-none');
+                            if (btnDeleteAllScoped) btnDeleteAllScoped.disabled = true;
+                        }
+                        window.Toast?.success(data.message || 'Đã xóa liên kết.');
+                    } else {
+                        window.Toast?.error(data.message || 'Không thể xóa liên kết.');
+                    }
+                } catch {
+                    window.Toast?.error('Lỗi kết nối khi xóa liên kết.');
+                }
+            };
+
+            if (window.Swal) {
+                Swal.fire({
+                    title: 'Xóa liên kết khỏi danh sách?',
+                    text: 'Đường dẫn này sẽ bị xóa vĩnh viễn và không thể truy cập nữa.',
+                    icon: 'warning',
+                    showCancelButton: true,
+                    confirmButtonColor: '#dc2626',
+                    cancelButtonColor: '#71717a',
+                    confirmButtonText: 'Xóa',
+                    cancelButtonText: 'Hủy'
+                }).then((r) => { if (r.isConfirmed) runDelete(); });
+            } else {
+                runDelete();
+            }
+        }
+    });
+}
+
+/**
+ * ===== MODAL CHIA SẺ SỰ KIỆN / LỊCH THEO NGÀY =====
+ */
+function initScopedShareManager() {
+    const modalEl = document.getElementById('shareLinkModal');
+    if (!modalEl || !window.bootstrap) return;
+
+    const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
+    const idInput = document.getElementById('scopedShareId');
+    const typeInput = document.getElementById('scopedShareType');
+    const eventIdInput = document.getElementById('scopedShareEventId');
+    const titleEl = document.getElementById('shareLinkModalTitle');
+    const targetLabelEl = document.getElementById('scopedShareTargetLabel');
+    const targetTitleEl = document.getElementById('scopedShareTargetTitle');
+    const targetMetaEl = document.getElementById('scopedShareTargetMeta');
+    const dayPickerWrap = document.getElementById('scopedShareDayPickerWrap');
+    const dayInput = document.getElementById('scopedShareDayInput');
+    const statusPill = document.getElementById('scopedShareStatusPill');
+    const urlInput = document.getElementById('scopedShareUrlInput');
+    const copyBtn = document.getElementById('btnCopyScopedShareUrl');
+    const previewBtn = document.getElementById('btnPreviewScopedShare');
+    const regenBtn = document.getElementById('btnRegenScopedShare');
+    const revokeBtn = document.getElementById('btnRevokeScopedShare');
+
+    let onChangedCallback = null;
+
+    const setStatusUI = (isActive, url = '') => {
+        if (urlInput) urlInput.value = url;
+        if (previewBtn) {
+            previewBtn.setAttribute('href', isActive && url ? url : '#');
+            previewBtn.classList.toggle('disabled', !isActive || !url);
+        }
+        if (copyBtn) copyBtn.disabled = !isActive || !url;
+        if (revokeBtn) revokeBtn.classList.toggle('d-none', !isActive);
+        if (statusPill) {
+            statusPill.textContent = isActive ? 'Đang hoạt động' : 'Đã thu hồi';
+            statusPill.classList.toggle('is-on', isActive);
+            statusPill.classList.toggle('is-off', !isActive);
+        }
+    };
+
+    const formatDateViShort = (ymd) => {
+        const parts = String(ymd || '').split('-');
+        if (parts.length !== 3) return ymd;
+        return `${parts[2]}/${parts[1]}/${parts[0]}`;
+    };
+
+    const requestCreateLink = async (payload) => {
+        if (urlInput) urlInput.value = 'Đang tạo đường dẫn...';
+        setStatusUI(false, '');
+        const csrf = getCsrfToken();
+        try {
+            const res = await fetch('index.php?page=api-share-link-create', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
+                body: JSON.stringify({ ...payload, csrf_token: csrf })
+            });
+            const data = await res.json();
+            if (data.success && data.link) {
+                if (idInput) idInput.value = String(data.link.id || '');
+                setStatusUI(!!data.link.is_active, data.share_url || '');
+                onChangedCallback?.();
+            } else {
+                setStatusUI(false, '');
+                window.Toast?.error(data.message || 'Không thể tạo đường dẫn chia sẻ.');
+            }
+        } catch {
+            setStatusUI(false, '');
+            window.Toast?.error('Lỗi kết nối khi tạo đường dẫn chia sẻ.');
+        }
+    };
+
+    window.openScopedShareModal = (opts = {}) => {
+        const shareType = opts.type === 'day' ? 'day' : 'event';
+        onChangedCallback = typeof opts.onChanged === 'function' ? opts.onChanged : null;
+
+        if (typeInput) typeInput.value = shareType;
+        if (idInput) idInput.value = '';
+
+        if (shareType === 'event') {
+            const evId = Number(opts.eventId || 0);
+            if (!evId) return;
+            if (eventIdInput) eventIdInput.value = String(evId);
+            if (titleEl) titleEl.textContent = 'Chia sẻ sự kiện';
+            if (targetLabelEl) targetLabelEl.textContent = 'SỰ KIỆN ĐƯỢC CHIA SẺ';
+            if (targetTitleEl) targetTitleEl.textContent = opts.title || 'Sự kiện';
+            if (targetMetaEl) targetMetaEl.textContent = opts.meta || '';
+            dayPickerWrap?.classList.add('d-none');
+            modal.show();
+            requestCreateLink({ share_type: 'event', event_id: evId });
+        } else {
+            const ymd = opts.shareDate || new Date().toISOString().slice(0, 10);
+            if (eventIdInput) eventIdInput.value = '';
+            if (titleEl) titleEl.textContent = 'Chia sẻ lịch trong ngày';
+            if (targetLabelEl) targetLabelEl.textContent = 'LỊCH TRÌNH TRONG NGÀY';
+            if (targetTitleEl) targetTitleEl.textContent = `Ngày ${formatDateViShort(ymd)}`;
+            if (targetMetaEl) targetMetaEl.textContent = 'Hiển thị toàn bộ sự kiện thuộc ngày này (chỉ xem).';
+            if (dayInput) dayInput.value = ymd;
+            dayPickerWrap?.classList.remove('d-none');
+            modal.show();
+            requestCreateLink({ share_type: 'day', share_date: ymd });
+        }
+    };
+
+    dayInput?.addEventListener('change', () => {
+        const ymd = dayInput.value;
+        if (!ymd || typeInput?.value !== 'day') return;
+        if (targetTitleEl) targetTitleEl.textContent = `Ngày ${formatDateViShort(ymd)}`;
+        requestCreateLink({ share_type: 'day', share_date: ymd });
+    });
+
+    copyBtn?.addEventListener('click', () => {
+        const link = urlInput?.value || '';
+        if (!link) return;
+        if (navigator.clipboard?.writeText) {
+            navigator.clipboard.writeText(link).then(() => {
+                window.Toast?.success('Đã sao chép đường dẫn chia sẻ!');
+            }).catch(() => {
+                urlInput?.select();
+                window.Toast?.info('Liên kết: ' + link);
+            });
+        } else {
+            urlInput?.select();
+            document.execCommand?.('copy');
+            window.Toast?.success('Đã sao chép đường dẫn chia sẻ!');
+        }
+    });
+
+    regenBtn?.addEventListener('click', () => {
+        const linkId = Number(idInput?.value || 0);
+        if (!linkId) return;
+
+        const runRegen = async () => {
+            const csrf = getCsrfToken();
+            try {
+                const res = await fetch('index.php?page=api-share-link-regenerate', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
+                    body: JSON.stringify({ id: linkId, csrf_token: csrf })
+                });
+                const data = await res.json();
+                if (data.success && data.link) {
+                    setStatusUI(true, data.share_url || '');
+                    window.Toast?.success(data.message || 'Đã tạo đường dẫn mới!');
+                    onChangedCallback?.();
+                } else {
+                    window.Toast?.error(data.message || 'Không thể tạo đường dẫn mới.');
+                }
+            } catch {
+                window.Toast?.error('Lỗi kết nối khi tạo lại đường dẫn.');
+            }
+        };
+
+        if (window.Swal) {
+            Swal.fire({
+                title: 'Tạo đường dẫn mới?',
+                text: 'Link cũ sẽ ngừng hoạt động ngay lập tức.',
+                icon: 'question',
+                showCancelButton: true,
+                confirmButtonColor: '#c2410c',
+                cancelButtonColor: '#71717a',
+                confirmButtonText: 'Tạo link mới',
+                cancelButtonText: 'Hủy'
+            }).then((r) => { if (r.isConfirmed) runRegen(); });
+        } else {
+            runRegen();
+        }
+    });
+
+    revokeBtn?.addEventListener('click', () => {
+        const linkId = Number(idInput?.value || 0);
+        if (!linkId) return;
+
+        const runRevoke = async () => {
+            const csrf = getCsrfToken();
+            try {
+                const res = await fetch('index.php?page=api-share-link-revoke', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
+                    body: JSON.stringify({ id: linkId, csrf_token: csrf })
+                });
+                const data = await res.json();
+                if (data.success) {
+                    setStatusUI(false, urlInput?.value || '');
+                    window.Toast?.success(data.message || 'Đã thu hồi đường dẫn.');
+                    onChangedCallback?.();
+                } else {
+                    window.Toast?.error(data.message || 'Không thể thu hồi đường dẫn.');
+                }
+            } catch {
+                window.Toast?.error('Lỗi kết nối khi thu hồi đường dẫn.');
+            }
+        };
+
+        if (window.Swal) {
+            Swal.fire({
+                title: 'Thu hồi đường dẫn này?',
+                text: 'Người nhận sẽ không thể xem nội dung qua đường dẫn này nữa.',
+                icon: 'warning',
+                showCancelButton: true,
+                confirmButtonColor: '#dc2626',
+                cancelButtonColor: '#71717a',
+                confirmButtonText: 'Thu hồi ngay',
+                cancelButtonText: 'Hủy'
+            }).then((r) => { if (r.isConfirmed) runRevoke(); });
+        } else {
+            runRevoke();
+        }
+    });
 }
 
 /**
@@ -2643,6 +3281,31 @@ function initEventModalController() {
     const btnDeleteEvent = document.getElementById('btnDeleteEvent');
     const btnDetailEdit = document.getElementById('btnDetailEdit');
     const btnDetailDelete = document.getElementById('btnDetailDelete');
+    const btnDetailToggleStatus = document.getElementById('btnDetailToggleStatus');
+
+    function syncDetailStatusUI(statusVal) {
+        const isDone = statusVal === 'completed';
+        const sBadge = document.getElementById('detailStatusBadge');
+        if (sBadge) {
+            if (isDone) {
+                sBadge.textContent = 'Đã hoàn thành';
+                sBadge.className = 'badge bg-success-subtle text-success border border-success-subtle';
+            } else {
+                sBadge.textContent = 'Chưa hoàn thành';
+                sBadge.className = 'badge bg-warning-subtle text-warning border border-warning-subtle';
+            }
+        }
+        if (btnDetailToggleStatus) {
+            btnDetailToggleStatus.dataset.status = isDone ? 'completed' : 'pending';
+            if (isDone) {
+                btnDetailToggleStatus.className = 'btn btn-outline-secondary btn-sm';
+                btnDetailToggleStatus.innerHTML = '<i class="fa-solid fa-rotate-left me-1"></i>Bỏ hoàn thành';
+            } else {
+                btnDetailToggleStatus.className = 'btn btn-outline-success btn-sm';
+                btnDetailToggleStatus.innerHTML = '<i class="fa-regular fa-circle-check me-1"></i>Đánh dấu hoàn thành';
+            }
+        }
+    }
 
     const startDateInput = document.getElementById('eventStartDate');
     const endDateInput = document.getElementById('eventEndDate');
@@ -2768,6 +3431,8 @@ function initEventModalController() {
         if (!eventForm) return;
         eventForm.reset();
         document.getElementById('eventId').value = '';
+        const occInput = document.getElementById('eventOccurrenceDate');
+        if (occInput) occInput.value = '';
         document.getElementById('eventModalLabel').innerHTML = '<i class="fa-regular fa-calendar-plus me-2 text-primary-accent"></i><span>Thêm lịch trình</span>';
         if (btnDeleteEvent) btnDeleteEvent.style.display = 'none';
 
@@ -2897,22 +3562,17 @@ function initEventModalController() {
             pBadge.className = 'priority ' + pInfo[1];
         }
 
-        const sBadge = document.getElementById('detailStatusBadge');
-        if (sBadge) {
-            if (props.status === 'completed') {
-                sBadge.textContent = 'Đã hoàn thành';
-                sBadge.className = 'badge bg-success-subtle text-success border border-success-subtle';
-            } else {
-                sBadge.textContent = 'Chưa hoàn thành';
-                sBadge.className = 'badge bg-warning-subtle text-warning border border-warning-subtle';
-            }
-        }
+        syncDetailStatusUI(props.status || 'pending');
 
         const descEl = document.getElementById('detailDescription');
         if (descEl) {
             descEl.textContent = props.description ? props.description : 'Không có ghi chú.';
         }
 
+        const btnDetailShareEvent = document.getElementById('btnDetailShareEvent');
+        if (btnDetailShareEvent) {
+            btnDetailShareEvent.style.display = getActiveShareToken() ? 'none' : 'inline-flex';
+        }
         if (btnDetailDelete) btnDetailDelete.style.display = 'inline-block';
         detailModal?.show();
     }
@@ -2922,6 +3582,10 @@ function initEventModalController() {
         const props = event.extendedProps || {};
 
         document.getElementById('eventId').value = props.parent_id || event.id;
+        const occInput = document.getElementById('eventOccurrenceDate');
+        if (occInput) {
+            occInput.value = props.occurrence_date || (props.raw_start ? String(props.raw_start).replace(' ', 'T').split('T')[0] : '');
+        }
         document.getElementById('eventTitle').value = event.title || '';
         document.getElementById('eventCategory').value = props.category_id || '';
         document.getElementById('eventLocation').value = props.location || '';
@@ -3055,12 +3719,126 @@ function initEventModalController() {
             e.preventDefault();
             e.stopPropagation();
             const evId = link.dataset.eventId;
-            if (evId) window.openEventDetailById?.(evId);
+            const occDate = link.dataset.occurrenceDate || '';
+            if (evId) window.openEventDetailById?.(evId, occDate);
         });
     });
 
     btnDetailEdit?.addEventListener('click', () => {
         if (currentSelectedEvent) openEditModal(currentSelectedEvent);
+    });
+
+    btnDetailToggleStatus?.addEventListener('click', () => {
+        if (!currentSelectedEvent || btnDetailToggleStatus.disabled) return;
+        const props = currentSelectedEvent.extendedProps || {};
+        const rawTargetId = props.parent_id || currentSelectedEvent.id;
+        const targetId = parseInt(String(rawTargetId || '0'), 10);
+        if (!targetId) return;
+
+        const targetOccDate = props.occurrence_date || (props.raw_start ? String(props.raw_start).replace(' ', 'T').slice(0, 10) : getTodayYmd());
+        const nextStatus = (props.status === 'completed') ? 'pending' : 'completed';
+        const csrfToken = getCsrfToken();
+        const shareToken = getActiveShareToken();
+        const saveUrl = shareToken ? 'index.php?page=api-shared-event-save' : 'index.php?page=api-event-save';
+        const origHtml = btnDetailToggleStatus.innerHTML;
+
+        btnDetailToggleStatus.disabled = true;
+        btnDetailToggleStatus.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Đang lưu...';
+
+        const params = new URLSearchParams({
+            id: String(targetId),
+            status: nextStatus,
+            occurrence_date: targetOccDate,
+            csrf_token: csrfToken,
+            _partial: 'status'
+        });
+        if (shareToken) params.set('share_token', shareToken);
+
+        fetch(saveUrl, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/x-www-form-urlencoded',
+                'X-CSRF-TOKEN': csrfToken
+            },
+            body: params
+        })
+        .then(res => {
+            if (!res.ok) throw new Error('HTTP_' + res.status);
+            return res.json();
+        })
+        .then(data => {
+            if (!data.success) {
+                btnDetailToggleStatus.innerHTML = origHtml;
+                window.Toast?.error(data.message || 'Không thể cập nhật trạng thái lịch trình.');
+                return;
+            }
+
+            if (typeof currentSelectedEvent.setExtendedProp === 'function') {
+                currentSelectedEvent.setExtendedProp('status', nextStatus);
+            } else {
+                currentSelectedEvent.extendedProps = currentSelectedEvent.extendedProps || {};
+                currentSelectedEvent.extendedProps.status = nextStatus;
+            }
+            syncDetailStatusUI(nextStatus);
+            window.refreshNotifications?.(data.unread_count);
+            window.refreshCompletedTodayProgress?.();
+
+            // Đồng bộ hàng tương ứng nếu đang đứng trên Dashboard hoặc Sắp tới (đúng ngày occurrence_date)
+            const matchingRows = document.querySelectorAll(`.today-row[data-id="${targetId}"][data-is-task="0"]`);
+            matchingRows.forEach((todayRow) => {
+                const rowOcc = todayRow.dataset.occurrenceDate || '';
+                if (rowOcc && targetOccDate && rowOcc !== targetOccDate) {
+                    return;
+                }
+                const isDone = nextStatus === 'completed';
+                const cb = todayRow.querySelector('.task-check');
+                if (cb) cb.checked = isDone;
+                todayRow.classList.toggle('is-done', isDone);
+                todayRow.dataset.status = nextStatus;
+                if (todayRow.closest('#todayTimelineList')) {
+                    if (isDone) {
+                        startTodayRowPeelAndDrop(todayRow);
+                    } else {
+                        clearTodayRowPeelTimers(todayRow);
+                        todayRow.classList.remove('is-peeling-drop', 'is-peel-collapsing', 'is-peel-removed');
+                        todayRow.style.removeProperty('max-height');
+                        document.getElementById('todayTimelineList')?.classList.remove('d-none');
+                        document.getElementById('todayAllDoneState')?.classList.add('d-none');
+                        syncTodayFirstVisibleRow();
+                    }
+                    updateTodayProgressUI();
+                }
+            });
+
+            if (window.appCalendar) {
+                window.appCalendar.refetchEvents();
+            }
+            window.Toast?.success(data.message || (nextStatus === 'completed' ? 'Đã đánh dấu hoàn thành!' : 'Đã chuyển về chưa hoàn thành!'));
+        })
+        .catch(() => {
+            btnDetailToggleStatus.innerHTML = origHtml;
+            window.Toast?.error('Lỗi kết nối khi cập nhật trạng thái lịch trình.');
+        })
+        .finally(() => {
+            btnDetailToggleStatus.disabled = false;
+        });
+    });
+
+    document.getElementById('btnDetailShareEvent')?.addEventListener('click', () => {
+        if (!currentSelectedEvent) return;
+        const props = currentSelectedEvent.extendedProps || {};
+        const targetId = props.parent_id || currentSelectedEvent.id;
+        const timeStr = `${props.start_formatted || ''} – ${props.end_formatted || ''}`.trim();
+        const locStr = props.location ? ` · ${props.location}` : '';
+        detailModal?.hide();
+        setTimeout(() => {
+            window.openScopedShareModal?.({
+                type: 'event',
+                eventId: targetId,
+                title: currentSelectedEvent.title || 'Sự kiện',
+                meta: `${timeStr}${locStr}`
+            });
+        }, 160);
     });
 
     btnDetailDelete?.addEventListener('click', () => {
@@ -3120,8 +3898,10 @@ function initEventModalController() {
         const csrfToken = getCsrfToken();
         const idVal = document.getElementById('eventId')?.value || '';
 
+        const occDateVal = document.getElementById('eventOccurrenceDate')?.value || '';
         const payload = {
             id: idVal,
+            occurrence_date: occDateVal || sDate,
             csrf_token: csrfToken,
             title: title,
             category_id: document.getElementById('eventCategory')?.value || '',
@@ -3248,6 +4028,32 @@ function initFullCalendar() {
         dayCellContent: function(arg) {
             return String(arg.date.getDate());
         },
+        dayCellDidMount: function(arg) {
+            if (shareToken) return;
+            const topEl = arg.el.querySelector('.fc-daygrid-day-top');
+            if (!topEl || topEl.querySelector('.fc-day-share-btn')) return;
+
+            const ymd = formatToSqlDateOnly(arg.date);
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'fc-day-share-btn';
+            btn.title = 'Chia sẻ ngày này';
+            btn.setAttribute('aria-label', `Chia sẻ lịch ngày ${ymd}`);
+            btn.innerHTML = '<i class="fa-solid fa-share-nodes"></i>';
+
+            ['pointerdown', 'mousedown'].forEach((evt) => {
+                btn.addEventListener(evt, (e) => {
+                    e.stopPropagation();
+                });
+            });
+            btn.addEventListener('click', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                window.openScopedShareModal?.({ type: 'day', shareDate: ymd });
+            });
+
+            topEl.prepend(btn);
+        },
         events: function(fetchInfo, successCallback, failureCallback) {
             const url = new URL('index.php', window.location.href);
             url.searchParams.set('page', shareToken ? 'api-shared-events' : 'api-events');
@@ -3278,14 +4084,18 @@ function initFullCalendar() {
         eventContent: function(arg) {
             const cleanTime = arg.timeText ? (arg.timeText.match(/\b\d{1,2}:\d{2}\b/)?.[0] || arg.timeText) : '';
             const props = arg.event.extendedProps || {};
+            const isCompleted = props.status === 'completed';
+            const doneBadge = isCompleted ? '<span class="fc-done-badge" title="Đã hoàn thành"><i class="fa-solid fa-check"></i></span>' : '';
             const isRecur = props.repeat_type && props.repeat_type !== 'none';
             const recurBadge = isRecur ? '<span class="fc-recur-badge" title="Lịch lặp lại" style="font-size: 10px; margin-right: 2px;">🔁</span>' : '';
             return {
-                html: `<div class="fc-event-time">${cleanTime}</div><div class="fc-event-title">${recurBadge}${escapeHtml(arg.event.title || '')}</div>`
+                html: `<div class="fc-event-time">${cleanTime}</div><div class="fc-event-title">${doneBadge}${recurBadge}${escapeHtml(arg.event.title || '')}</div>`
             };
         },
 
         eventDidMount: function(info) {
+            const props = info.event.extendedProps || {};
+            info.el.classList.toggle('fc-event-completed', props.status === 'completed');
             const timeEl = info.el.querySelector('.fc-event-time');
             if (timeEl) {
                 const raw = timeEl.textContent || '';
@@ -3388,6 +4198,10 @@ function initFullCalendar() {
         });
         document.getElementById('calBtnToday')?.addEventListener('click', () => {
             calendar.today();
+        });
+        document.getElementById('calBtnShareDay')?.addEventListener('click', () => {
+            const activeDate = formatToSqlDateOnly(calendar.getDate());
+            window.openScopedShareModal?.({ type: 'day', shareDate: activeDate });
         });
 
         document.querySelectorAll('.view-seg-btn').forEach(btn => {
@@ -3979,10 +4793,11 @@ function initLiveSearch() {
 /**
  * Mở đúng lịch tương ứng qua ID và hiển thị modal chi tiết
  */
-window.openEventDetailById = function(eventId) {
+window.openEventDetailById = function(eventId, occurrenceDate = '') {
     if (!eventId) return;
 
-    fetch(`index.php?page=api-event-detail&id=${eventId}`)
+    const occQuery = occurrenceDate ? `&occurrence_date=${encodeURIComponent(occurrenceDate)}` : '';
+    fetch(`index.php?page=api-event-detail&id=${encodeURIComponent(eventId)}${occQuery}`)
         .then(res => res.json())
         .then(res => {
             if (res.success && res.data) {
@@ -3996,6 +4811,7 @@ window.openEventDetailById = function(eventId) {
 
                 // Nếu có hàm của FullCalendar trên trang calendar/week/month
                 if (window.openCalendarDetailModal) {
+                    const resolvedOcc = ev.occurrence_date || occurrenceDate || (ev.start_time ? ev.start_time.slice(0, 10) : '');
                     const fcObj = {
                         id: ev.id,
                         title: ev.title,
@@ -4010,6 +4826,7 @@ window.openEventDetailById = function(eventId) {
                             reminder_at: ev.reminder_at,
                             reminder_minutes: ev.reminder_minutes,
                             repeat_type: ev.repeat_type || 'none',
+                            occurrence_date: resolvedOcc,
                             raw_start: ev.start_time ? ev.start_time.replace(' ', 'T') : '',
                             raw_end: ev.end_time ? ev.end_time.replace(' ', 'T') : '',
                             start_formatted: ev.start_formatted || ev.start_time,

@@ -101,21 +101,41 @@ class Task
                    c.name AS category_name, 
                    c.color AS category_color, 
                    COALESCE(NULLIF(c.icon, ''), 'fa-folder') AS category_icon,
-                   CASE 
-                       WHEN t.status != 'completed' AND t.due_date IS NOT NULL AND COALESCE(t.end_date, t.due_date) < CURDATE() THEN 1 
-                       ELSE 0 
-                   END AS is_overdue
+                   0 AS is_overdue
             FROM tasks t
             LEFT JOIN categories c ON t.category_id = c.id AND (c.user_id = t.user_id OR c.user_id IS NULL)
             WHERE t.user_id = :userId
               AND t.deleted_at IS NULL
               AND (
-                  (t.status != 'completed' AND t.due_date IS NOT NULL AND COALESCE(t.end_date, t.due_date) < CURDATE())
-                  OR (t.status = 'completed' AND t.due_date IS NOT NULL AND COALESCE(t.end_date, t.due_date) < CURDATE() AND DATE(t.updated_at) = CURDATE())
-                  OR (t.due_date = CURDATE())
+                  t.due_date = CURDATE()
                   OR (t.due_date IS NOT NULL AND t.end_date IS NOT NULL AND t.due_date <= CURDATE() AND t.end_date >= CURDATE())
               )
-            ORDER BY is_overdue DESC, (t.start_time IS NULL) ASC, t.start_time ASC, t.id DESC
+            ORDER BY (t.start_time IS NULL) ASC, t.start_time ASC, t.id DESC
+        ");
+        $stmt->execute(['userId' => $userId]);
+        return $stmt->fetchAll();
+    }
+
+    /**
+     * Lấy danh sách công việc đã hoàn thành trong ngày hôm nay của đúng tài khoản đăng nhập.
+     */
+    public function getCompletedTodayTasks(int $userId): array
+    {
+        $stmt = $this->db->prepare("
+            SELECT t.*,
+                   c.name AS category_name,
+                   c.color AS category_color,
+                   COALESCE(NULLIF(c.icon, ''), 'fa-folder') AS category_icon
+            FROM tasks t
+            LEFT JOIN categories c ON t.category_id = c.id AND (c.user_id = t.user_id OR c.user_id IS NULL)
+            WHERE t.user_id = :userId
+              AND t.deleted_at IS NULL
+              AND (t.status = 'completed' OR t.is_completed = 1)
+              AND (
+                  t.due_date = CURDATE()
+                  OR (t.due_date IS NOT NULL AND t.end_date IS NOT NULL AND t.due_date <= CURDATE() AND t.end_date >= CURDATE())
+              )
+            ORDER BY t.updated_at DESC, t.id DESC
         ");
         $stmt->execute(['userId' => $userId]);
         return $stmt->fetchAll();

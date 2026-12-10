@@ -167,6 +167,7 @@ class EventController
                     'repeat_type'       => $item['repeat_type'] ?? 'none',
                     'is_recur_instance' => !empty($item['is_recur_instance']),
                     'parent_id'         => (int)($item['parent_id'] ?? $item['id']),
+                    'occurrence_date'   => (string)($item['occurrence_date'] ?? substr((string)$item['start_time'], 0, 10)),
                     'is_multiday'       => $isMultiday,
                     'raw_start'         => date('Y-m-d\TH:i', strtotime($item['start_time'])),
                     'raw_end'           => date('Y-m-d\TH:i', strtotime($item['end_time'])),
@@ -186,6 +187,7 @@ class EventController
     {
         Auth::requireLogin();
         header('Content-Type: application/json; charset=utf-8');
+        header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
 
         $userId = Auth::id();
         $rawStart = is_string($_GET['start'] ?? null) ? $_GET['start'] : date('Y-m-01 00:00:00');
@@ -206,17 +208,25 @@ class EventController
     {
         Auth::requireLogin();
         header('Content-Type: application/json; charset=utf-8');
+        header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
 
         $userId = Auth::id();
         $rawId = is_scalar($_GET['id'] ?? null) ? (string)$_GET['id'] : '';
-        $id = (int)explode('_recur_', $rawId)[0];
+        $idParts = explode('_recur_', $rawId);
+        $id = (int)$idParts[0];
+
+        $rawOccDate = is_string($_GET['occurrence_date'] ?? null) ? trim($_GET['occurrence_date']) : '';
+        $occDate = preg_match('/^\d{4}-\d{2}-\d{2}$/', $rawOccDate) ? $rawOccDate : null;
+        if ($occDate === null && isset($idParts[1]) && preg_match('/^(\d{4})(\d{2})(\d{2})$/', $idParts[1], $m)) {
+            $occDate = "{$m[1]}-{$m[2]}-{$m[3]}";
+        }
 
         if ($id <= 0) {
             echo json_encode(['success' => false, 'message' => 'ID không hợp lệ.']);
             exit;
         }
 
-        $event = $this->eventModel->findById($id, $userId);
+        $event = $this->eventModel->findByIdWithOccurrence($id, $userId, $occDate);
         if (!$event) {
             echo json_encode(['success' => false, 'message' => 'Lịch trình không tồn tại hoặc bạn không có quyền truy cập.']);
             exit;
@@ -371,7 +381,16 @@ class EventController
      */
     public function saveForUser(int $userId, array $input): array
     {
-        $id = is_scalar($input['id'] ?? null) && (int)$input['id'] > 0 ? (int)$input['id'] : null;
+        $rawIdStr = is_scalar($input['id'] ?? null) ? trim((string)$input['id']) : '';
+        $idParts = explode('_recur_', $rawIdStr);
+        $id = ((int)$idParts[0] > 0) ? (int)$idParts[0] : null;
+
+        $rawOccInput = is_string($input['occurrence_date'] ?? null) ? trim($input['occurrence_date']) : '';
+        $occurrenceDate = preg_match('/^\d{4}-\d{2}-\d{2}$/', $rawOccInput) ? $rawOccInput : null;
+        if ($occurrenceDate === null && isset($idParts[1]) && preg_match('/^(\d{4})(\d{2})(\d{2})$/', $idParts[1], $m)) {
+            $occurrenceDate = "{$m[1]}-{$m[2]}-{$m[3]}";
+        }
+
         $partialFlag = is_string($input['_partial'] ?? null) ? trim($input['_partial']) : '';
         $rawTitleCheck = is_string($input['title'] ?? null) ? trim($input['title']) : '';
 
@@ -382,15 +401,17 @@ class EventController
             }
             $rawStatus = is_string($input['status'] ?? null) ? trim($input['status']) : '';
             $status = $rawStatus === 'completed' ? 'completed' : 'pending';
-            $ok = $this->eventModel->updateStatus($id, $userId, $status);
+            $ok = $this->eventModel->updateStatus($id, $userId, $status, $occurrenceDate);
             if ($ok) {
                 if ($status !== 'completed') {
                     Event::resetReminder($userId, $id);
                 }
                 return ['code' => 200, 'data' => [
-                    'success'      => true,
-                    'unread_count' => Notification::countUnread($userId),
-                    'message'      => $status === 'completed' ? 'Đã đánh dấu hoàn thành!' : 'Đã khôi phục trạng thái!'
+                    'success'         => true,
+                    'status'          => $status,
+                    'occurrence_date' => $occurrenceDate ?: substr((string)$existing['start_time'], 0, 10),
+                    'unread_count'    => Notification::countUnread($userId),
+                    'message'         => $status === 'completed' ? 'Đã đánh dấu hoàn thành!' : 'Đã khôi phục trạng thái!'
                 ]];
             }
             return ['code' => 200, 'data' => ['success' => false, 'message' => 'Không thể cập nhật trạng thái.']];
@@ -476,6 +497,10 @@ class EventController
             $reminderAt = date('Y-m-d H:i:s', $startTimestamp - ($reminderMinutes * 60));
         }
 
+        $normalizedStatus = in_array($status, ['pending', 'completed'], true) ? $status : 'pending';
+        $isRecurringSeries = in_array($rawRepeat, ['daily', 'weekly', 'monthly'], true);
+        $targetOccDate = $occurrenceDate ?: date('Y-m-d', $startTimestamp);
+
         $data = [
             'category_id'      => $categoryId,
             'title'            => $title,
@@ -484,7 +509,8 @@ class EventController
             'end_time'         => $formattedEnd,
             'location'         => $location,
             'priority'         => in_array($priority, ['low', 'medium', 'high'], true) ? $priority : 'medium',
-            'status'           => in_array($status, ['pending', 'completed'], true) ? $status : 'pending',
+            // Với chuỗi lịch lặp, luôn giữ trạng thái khuôn mẫu là 'pending' để mỗi ngày độc lập
+            'status'           => $isRecurringSeries ? 'pending' : $normalizedStatus,
             'reminder_at'      => $reminderAt,
             'reminder_minutes' => $reminderMinutes,
             'repeat_type'      => $rawRepeat
@@ -498,12 +524,17 @@ class EventController
 
             $ok = $this->eventModel->update($id, $userId, $data);
             if ($ok) {
+                if ($isRecurringSeries) {
+                    $this->eventModel->setOccurrenceStatus($id, $userId, $targetOccDate, $normalizedStatus);
+                }
                 Event::resetReminder($userId, $id);
                 return ['code' => 200, 'data' => [
-                    'success'      => true,
-                    'id'           => $id,
-                    'unread_count' => Notification::countUnread($userId),
-                    'message'      => 'Cập nhật lịch trình thành công!'
+                    'success'         => true,
+                    'id'              => $id,
+                    'status'          => $normalizedStatus,
+                    'occurrence_date' => $targetOccDate,
+                    'unread_count'    => Notification::countUnread($userId),
+                    'message'         => 'Cập nhật lịch trình thành công!'
                 ]];
             }
             return ['code' => 200, 'data' => ['success' => false, 'message' => 'Lỗi khi lưu dữ liệu.']];
@@ -511,11 +542,16 @@ class EventController
 
         $newId = $this->eventModel->create($userId, $data);
         if ($newId) {
+            if ($isRecurringSeries && $normalizedStatus === 'completed') {
+                $this->eventModel->setOccurrenceStatus($newId, $userId, date('Y-m-d', $startTimestamp), 'completed');
+            }
             return ['code' => 200, 'data' => [
-                'success'      => true,
-                'message'      => 'Thêm lịch mới thành công!',
-                'id'           => $newId,
-                'unread_count' => Notification::countUnread($userId)
+                'success'         => true,
+                'message'         => 'Thêm lịch mới thành công!',
+                'id'              => $newId,
+                'status'          => $normalizedStatus,
+                'occurrence_date' => date('Y-m-d', $startTimestamp),
+                'unread_count'    => Notification::countUnread($userId)
             ]];
         }
         return ['code' => 200, 'data' => ['success' => false, 'message' => 'Lỗi khi lưu lịch trình.']];

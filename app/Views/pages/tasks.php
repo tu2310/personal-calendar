@@ -349,24 +349,16 @@ $repeatLabels = [
                         </div>
                     </div>
 
-                    <div class="row g-2 mb-3">
-                        <div class="col-6">
-                            <label for="taskModalPriority" class="form-label">Mức ưu tiên</label>
-                            <select class="form-select" id="taskModalPriority" name="priority">
-                                <option value="low">Thấp</option>
-                                <option value="medium" selected>Trung bình</option>
-                                <option value="high">Cao</option>
-                                <option value="urgent">Khẩn cấp</option>
-                            </select>
-                        </div>
-                        <div class="col-6">
-                            <label for="taskModalStatus" class="form-label">Trạng thái</label>
-                            <select class="form-select" id="taskModalStatus" name="status">
-                                <option value="pending" selected>Chưa hoàn thành</option>
-                                <option value="completed">Đã hoàn thành</option>
-                            </select>
-                        </div>
+                    <div class="mb-3">
+                        <label for="taskModalPriority" class="form-label">Mức ưu tiên</label>
+                        <select class="form-select" id="taskModalPriority" name="priority">
+                            <option value="low">Thấp</option>
+                            <option value="medium" selected>Trung bình</option>
+                            <option value="high">Cao</option>
+                            <option value="urgent">Khẩn cấp</option>
+                        </select>
                     </div>
+                    <input type="hidden" id="taskModalStatus" name="status" value="pending">
 
                     <div class="mb-0">
                         <label for="taskModalDescription" class="form-label">Ghi chú</label>

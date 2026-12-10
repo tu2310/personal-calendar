@@ -90,7 +90,88 @@ class DashboardController
         }
 
         // Chuẩn hóa danh sách gộp cho màn "Hôm nay" mobile-first (Sự kiện hôm nay + Việc hôm nay/quá hạn)
+        $todayData = $this->buildTodayData($userId, $todayEventsRaw);
+        $todayItems = $todayData['todayItems'];
+        $completedTodayItems = $todayData['completedTodayItems'];
+        $todayProgress = $todayData['todayProgress'];
+
+        return [
+            'user' => $user,
+            'stats' => [
+                [
+                    'label'  => 'Lịch trong ngày',
+                    'value'  => str_pad((string)$statData['today_count'], 2, '0', STR_PAD_LEFT),
+                    'change' => 'Hôm nay: ' . date('d/m/Y'),
+                    'icon'   => 'fa-calendar-day',
+                    'tone'   => 'blue'
+                ],
+                [
+                    'label'  => 'Sắp diễn ra',
+                    'value'  => str_pad((string)$statData['upcoming_count'], 2, '0', STR_PAD_LEFT),
+                    'change' => 'Trong hôm nay',
+                    'icon'   => 'fa-clock',
+                    'tone'   => 'green'
+                ],
+                [
+                    'label'  => 'Chưa hoàn thành',
+                    'value'  => str_pad((string)($taskStats['pending'] > 0 ? $taskStats['pending'] : $statData['pending_count']), 2, '0', STR_PAD_LEFT),
+                    'change' => $taskStats['overdue'] > 0 ? "Quá hạn: {$taskStats['overdue']} việc" : 'Cần xử lý',
+                    'icon'   => 'fa-list-check',
+                    'tone'   => $taskStats['overdue'] > 0 ? 'orange' : 'orange'
+                ],
+                [
+                    'label'  => 'Đã hoàn thành',
+                    'value'  => str_pad((string)($taskStats['completed'] > 0 ? $taskStats['completed'] : $statData['completed_count']), 2, '0', STR_PAD_LEFT),
+                    'change' => $taskStats['total'] > 0 ? "Tiến độ: {$taskStats['progress_percent']}%" : 'Đã hoàn tất',
+                    'icon'   => 'fa-circle-check',
+                    'tone'   => 'purple'
+                ]
+            ],
+            'taskStats'           => $taskStats,
+            'events'              => $events,
+            'tasks'               => $tasks,
+            'weekly'              => $weeklyStats,
+            'todayItems'          => $todayItems,
+            'completedTodayItems' => $completedTodayItems,
+            'todayProgress'       => $todayProgress,
+            'categories'          => $this->categoryModel->getAll($userId),
+            'csrf_token'          => Auth::csrfToken()
+        ];
+    }
+
+    /**
+     * API JSON trả về danh sách công việc đã hoàn thành hôm nay + tiến độ hiện tại cho Modal Dashboard.
+     */
+    public function apiCompletedToday(): void
+    {
+        Auth::requireLogin();
+        header('Content-Type: application/json; charset=utf-8');
+        header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+
+        $userId = Auth::id();
+        $todayEventsRaw = $this->eventModel->getTodayEvents($userId);
+        $todayData = $this->buildTodayData($userId, $todayEventsRaw);
+
+        echo json_encode([
+            'success'  => true,
+            'progress' => $todayData['todayProgress'],
+            'items'    => $todayData['completedTodayItems'],
+        ], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
+    /**
+     * Tổng hợp danh sách chưa xong, đã hoàn thành và thanh tiến độ trong ngày.
+     */
+    private function buildTodayData(int $userId, array $todayEventsRaw): array
+    {
         $todayTasksRaw = $this->taskModel->getTodayTasks($userId);
+        $completedTaskRows = $this->taskModel->getCompletedTodayTasks($userId);
+        $completedTaskMap = [];
+        foreach ($completedTaskRows as $ct) {
+            $completedTaskMap[(int)$ct['id']] = $ct;
+        }
+
         $rawMerged = [];
         $todayStr = date('Y-m-d');
         $nowHm = date('H:i');
@@ -118,18 +199,31 @@ class DashboardController
                 ? ('1_00:00_' . str_pad((string)$id, 8, '0', STR_PAD_LEFT))
                 : ('2_' . $startHm . '_' . $endHm . '_0_' . str_pad((string)$id, 8, '0', STR_PAD_LEFT));
 
+            $occDate = (string)($ev['occurrence_date'] ?? $startDatePart);
+            $execDate = $isMultiday
+                ? (date('d/m/Y', strtotime($ev['start_time'])) . ' – ' . date('d/m/Y', strtotime($ev['end_time'])))
+                : date('d/m/Y', strtotime($ev['start_time']));
+            $rawCompletedAt = !empty($ev['occurrence_completed_at'])
+                ? (string)$ev['occurrence_completed_at']
+                : ($done ? (string)($ev['updated_at'] ?? '') : '');
+            $completedTime = $rawCompletedAt !== '' ? date('H:i', strtotime($rawCompletedAt)) : '';
+
             $rawMerged[] = [
-                'id'             => $id,
-                'is_task'        => false,
-                'title'          => (string)$ev['title'],
-                'done'           => $done,
-                'is_overdue'     => false,
-                'time_label'     => $timeLabel,
-                'sort_key'       => $sortKey,
+                'id'              => $id,
+                'is_task'         => false,
+                'title'           => (string)$ev['title'],
+                'done'            => $done,
+                'is_overdue'      => false,
+                'occurrence_date' => $occDate,
+                'time_label'      => $timeLabel,
+                'execution_date'  => $execDate,
+                'completed_time'  => $completedTime,
+                'completed_at'    => $rawCompletedAt,
+                'sort_key'        => $sortKey,
                 'is_current'     => false,
                 'location'       => (string)($ev['location'] ?? ''),
                 'category_name'  => (string)($ev['category_name'] ?? ''),
-                'category_color' => (string)($ev['category_color'] ?: '#6658e8'),
+                'category_color' => (string)($ev['category_color'] ?: '#c2410c'),
                 'priority'       => (string)($ev['priority'] ?? 'medium'),
                 'repeat_type'    => (string)($ev['repeat_type'] ?? 'none'),
                 'is_multiday'    => $isMultiday,
@@ -141,6 +235,9 @@ class DashboardController
         foreach ($todayTasksRaw as $t) {
             $id = (int)$t['id'];
             $done = (($t['status'] ?? '') === 'completed' || (int)($t['is_completed'] ?? 0) === 1);
+            if ($done && isset($completedTaskMap[$id])) {
+                $t = $completedTaskMap[$id];
+            }
             $dueDate = !empty($t['due_date']) ? (string)$t['due_date'] : null;
             $endDate = !empty($t['end_date']) ? (string)$t['end_date'] : null;
             $effectiveEnd = $endDate ?: $dueDate;
@@ -171,6 +268,15 @@ class DashboardController
                 $sortKey = '3_99:99_' . str_pad((string)$id, 8, '0', STR_PAD_LEFT);
             }
 
+            if ($isMultiday) {
+                $execDate = date('d/m/Y', strtotime($dueDate)) . ' – ' . date('d/m/Y', strtotime($endDate));
+            } elseif ($dueDate) {
+                $execDate = date('d/m/Y', strtotime($dueDate));
+            } else {
+                $execDate = date('d/m/Y');
+            }
+            $completedTime = !empty($t['updated_at']) ? date('H:i', strtotime((string)$t['updated_at'])) : '';
+
             $rawMerged[] = [
                 'id'             => $id,
                 'is_task'        => true,
@@ -178,11 +284,14 @@ class DashboardController
                 'done'           => $done,
                 'is_overdue'     => $isOverdue,
                 'time_label'     => $timeLabel,
+                'execution_date' => $execDate,
+                'completed_time' => $completedTime,
+                'completed_at'   => (string)($t['updated_at'] ?? ''),
                 'sort_key'       => $sortKey,
                 'is_current'     => false,
                 'location'       => '',
                 'category_name'  => (string)($t['category_name'] ?? ''),
-                'category_color' => (string)($t['category_color'] ?: '#6658e8'),
+                'category_color' => (string)($t['category_color'] ?: '#c2410c'),
                 'priority'       => (string)($t['priority'] ?? 'medium'),
                 'repeat_type'    => (string)($t['repeat_type'] ?? 'none'),
                 'is_multiday'    => $isMultiday,
@@ -221,72 +330,42 @@ class DashboardController
         }
 
         $todayItems = [];
+        $completedTodayItems = [];
         $doneCount = 0;
         $overdueCount = 0;
         foreach ($rawMerged as $idx => $item) {
             if ($currentIdx !== null && $idx === $currentIdx) {
                 $item['is_current'] = true;
             }
+            unset($item['_start_hm'], $item['_end_hm']);
             if ($item['done']) {
                 $doneCount++;
+                $completedTodayItems[] = $item;
                 continue;
             }
             if ($item['is_overdue']) {
                 $overdueCount++;
             }
-            unset($item['_start_hm'], $item['_end_hm']);
             $todayItems[] = $item;
         }
 
+        usort($completedTodayItems, function ($a, $b) {
+            return strcmp((string)($b['completed_at'] ?? ''), (string)($a['completed_at'] ?? ''));
+        });
+
         $totalTodayCount = count($rawMerged);
         $todayPct = $totalTodayCount > 0 ? (int)round(($doneCount / $totalTodayCount) * 100) : 0;
-        $todayProgress = [
-            'done'    => $doneCount,
-            'total'   => $totalTodayCount,
-            'overdue' => $overdueCount,
-            'percent' => $todayPct,
-        ];
+        $globalOverdueCount = (int)($this->taskModel->getStats($userId)['overdue'] ?? 0);
 
         return [
-            'user' => $user,
-            'stats' => [
-                [
-                    'label'  => 'Lịch trong ngày',
-                    'value'  => str_pad((string)$statData['today_count'], 2, '0', STR_PAD_LEFT),
-                    'change' => 'Hôm nay: ' . date('d/m/Y'),
-                    'icon'   => 'fa-calendar-day',
-                    'tone'   => 'blue'
-                ],
-                [
-                    'label'  => 'Sắp diễn ra',
-                    'value'  => str_pad((string)$statData['upcoming_count'], 2, '0', STR_PAD_LEFT),
-                    'change' => 'Trong hôm nay',
-                    'icon'   => 'fa-clock',
-                    'tone'   => 'green'
-                ],
-                [
-                    'label'  => 'Chưa hoàn thành',
-                    'value'  => str_pad((string)($taskStats['pending'] > 0 ? $taskStats['pending'] : $statData['pending_count']), 2, '0', STR_PAD_LEFT),
-                    'change' => $taskStats['overdue'] > 0 ? "Quá hạn: {$taskStats['overdue']} việc" : 'Cần xử lý',
-                    'icon'   => 'fa-list-check',
-                    'tone'   => $taskStats['overdue'] > 0 ? 'orange' : 'orange'
-                ],
-                [
-                    'label'  => 'Đã hoàn thành',
-                    'value'  => str_pad((string)($taskStats['completed'] > 0 ? $taskStats['completed'] : $statData['completed_count']), 2, '0', STR_PAD_LEFT),
-                    'change' => $taskStats['total'] > 0 ? "Tiến độ: {$taskStats['progress_percent']}%" : 'Đã hoàn tất',
-                    'icon'   => 'fa-circle-check',
-                    'tone'   => 'purple'
-                ]
+            'todayItems'          => $todayItems,
+            'completedTodayItems' => $completedTodayItems,
+            'todayProgress'       => [
+                'done'    => $doneCount,
+                'total'   => $totalTodayCount,
+                'overdue' => $globalOverdueCount > 0 ? $globalOverdueCount : $overdueCount,
+                'percent' => $todayPct,
             ],
-            'taskStats'     => $taskStats,
-            'events'        => $events,
-            'tasks'         => $tasks,
-            'weekly'        => $weeklyStats,
-            'todayItems'    => $todayItems,
-            'todayProgress' => $todayProgress,
-            'categories'    => $this->categoryModel->getAll($userId),
-            'csrf_token'    => Auth::csrfToken()
         ];
     }
 }

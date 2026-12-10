@@ -5,10 +5,95 @@ require_once __DIR__ . '/Notification.php';
 class Event
 {
     private PDO $db;
+    private static bool $occurrenceTableReady = false;
 
     public function __construct()
     {
         $this->db = Database::getConnection();
+        $this->ensureOccurrenceTable();
+    }
+
+    /**
+     * Đảm bảo bảng lưu trạng thái hoàn thành theo từng ngày cho sự kiện lặp luôn tồn tại.
+     */
+    public function ensureOccurrenceTable(): void
+    {
+        if (self::$occurrenceTableReady) {
+            return;
+        }
+        $this->db->exec("
+            CREATE TABLE IF NOT EXISTS event_occurrence_completions (
+                id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                event_id INT UNSIGNED NOT NULL,
+                user_id INT UNSIGNED NOT NULL,
+                occurrence_date DATE NOT NULL,
+                status ENUM('pending', 'completed') NOT NULL DEFAULT 'completed',
+                completed_at TIMESTAMP NULL DEFAULT NULL,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                UNIQUE KEY uniq_event_occ (event_id, occurrence_date),
+                KEY idx_occ_user_date (user_id, occurrence_date),
+                CONSTRAINT fk_occ_event FOREIGN KEY (event_id) REFERENCES events(id) ON DELETE CASCADE,
+                CONSTRAINT fk_occ_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+        ");
+        self::$occurrenceTableReady = true;
+    }
+
+    /**
+     * Lấy bản đồ trạng thái theo từng ngày cho danh sách sự kiện lặp.
+     */
+    public function getOccurrenceStatuses(array $eventIds, string $startDate, string $endDate): array
+    {
+        $cleanIds = array_values(array_unique(array_filter(array_map('intval', $eventIds), fn($v) => $v > 0)));
+        if (empty($cleanIds)) {
+            return [];
+        }
+        $placeholders = implode(',', array_fill(0, count($cleanIds), '?'));
+        $stmt = $this->db->prepare("
+            SELECT event_id, occurrence_date, status, completed_at, updated_at
+            FROM event_occurrence_completions
+            WHERE event_id IN ({$placeholders})
+              AND occurrence_date BETWEEN ? AND ?
+        ");
+        $params = array_merge($cleanIds, [$startDate, $endDate]);
+        $stmt->execute($params);
+        $map = [];
+        foreach ($stmt->fetchAll() as $row) {
+            $map[$row['event_id'] . '_' . $row['occurrence_date']] = $row;
+        }
+        return $map;
+    }
+
+    /**
+     * Lưu trạng thái hoàn thành / chưa hoàn thành cho đúng một ngày của sự kiện lặp.
+     */
+    public function setOccurrenceStatus(int $eventId, int $userId, string $occurrenceDate, string $status): bool
+    {
+        if ($eventId <= 0 || $userId <= 0 || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $occurrenceDate)) {
+            return false;
+        }
+        $existing = $this->findById($eventId, $userId);
+        if (!$existing) {
+            return false;
+        }
+        $normalizedStatus = in_array($status, ['pending', 'completed'], true) ? $status : 'pending';
+        $completedAt = $normalizedStatus === 'completed' ? date('Y-m-d H:i:s') : null;
+
+        $stmt = $this->db->prepare("
+            INSERT INTO event_occurrence_completions (event_id, user_id, occurrence_date, status, completed_at, updated_at)
+            VALUES (:event_id, :user_id, :occurrence_date, :status, :completed_at, NOW())
+            ON DUPLICATE KEY UPDATE
+                status = VALUES(status),
+                completed_at = VALUES(completed_at),
+                updated_at = NOW()
+        ");
+        return $stmt->execute([
+            'event_id'        => $eventId,
+            'user_id'         => $userId,
+            'occurrence_date' => $occurrenceDate,
+            'status'          => $normalizedStatus,
+            'completed_at'    => $completedAt,
+        ]);
     }
 
     public function allForUser(int $userId): array
@@ -66,6 +151,8 @@ class Event
         }
 
         $expanded = [];
+        $recurEventIds = [];
+        $occDates = [];
 
         foreach ($events as $e) {
             $repeatType = $e['repeat_type'] ?? 'none';
@@ -85,6 +172,7 @@ class Event
                     $item = $e;
                     $item['is_recur_instance'] = 0;
                     $item['parent_id'] = $e['id'];
+                    $item['occurrence_date'] = date('Y-m-d', $origStartTs);
                     $expanded[] = $item;
                 }
                 continue;
@@ -105,14 +193,18 @@ class Event
                     $curEndTs = $curStartTs + $duration;
                     if ($curStartTs >= $origStartTs && $curEndTs >= $windowStartTs && $curStartTs <= $windowEndTs) {
                         $isOrig = ($curStartTs === $origStartTs);
+                        $occDate = date('Y-m-d', $curStartTs);
                         $item = $e;
                         $item['is_recur_instance'] = $isOrig ? 0 : 1;
                         $item['parent_id'] = $e['id'];
+                        $item['occurrence_date'] = $occDate;
                         if (!$isOrig) {
                             $item['id'] = $e['id'] . '_recur_' . date('Ymd', $curStartTs);
                             $item['start_time'] = date('Y-m-d H:i:s', $curStartTs);
                             $item['end_time'] = date('Y-m-d H:i:s', $curEndTs);
                         }
+                        $recurEventIds[] = (int)$e['id'];
+                        $occDates[] = $occDate;
                         $expanded[] = $item;
                     }
                     $curStartTs += $step;
@@ -127,14 +219,18 @@ class Event
                     $curEndTs = $curStartTs + $duration;
                     if ($curStartTs >= $origStartTs && $curEndTs >= $windowStartTs && $curStartTs <= $windowEndTs) {
                         $isOrig = ($curStartTs === $origStartTs);
+                        $occDate = date('Y-m-d', $curStartTs);
                         $item = $e;
                         $item['is_recur_instance'] = $isOrig ? 0 : 1;
                         $item['parent_id'] = $e['id'];
+                        $item['occurrence_date'] = $occDate;
                         if (!$isOrig) {
                             $item['id'] = $e['id'] . '_recur_' . date('Ymd', $curStartTs);
                             $item['start_time'] = date('Y-m-d H:i:s', $curStartTs);
                             $item['end_time'] = date('Y-m-d H:i:s', $curEndTs);
                         }
+                        $recurEventIds[] = (int)$e['id'];
+                        $occDates[] = $occDate;
                         $expanded[] = $item;
                     }
                     $curStartTs += $step;
@@ -170,14 +266,18 @@ class Event
 
                     if ($curStartTs >= $origStartTs && $curEndTs >= $windowStartTs && $curStartTs <= $windowEndTs) {
                         $isOrig = ($curStartTs === $origStartTs);
+                        $occDate = date('Y-m-d', $curStartTs);
                         $item = $e;
                         $item['is_recur_instance'] = $isOrig ? 0 : 1;
                         $item['parent_id'] = $e['id'];
+                        $item['occurrence_date'] = $occDate;
                         if (!$isOrig) {
                             $item['id'] = $e['id'] . '_recur_' . date('Ymd', $curStartTs);
                             $item['start_time'] = date('Y-m-d H:i:s', $curStartTs);
                             $item['end_time'] = date('Y-m-d H:i:s', $curEndTs);
                         }
+                        $recurEventIds[] = (int)$e['id'];
+                        $occDates[] = $occDate;
                         $expanded[] = $item;
                     }
 
@@ -188,6 +288,28 @@ class Event
                     }
                 }
             }
+        }
+
+        // Gắn trạng thái hoàn thành theo đúng từng ngày cho sự kiện lặp (không dùng chung status toàn chuỗi)
+        if (!empty($recurEventIds) && !empty($occDates)) {
+            $occStatusMap = $this->getOccurrenceStatuses($recurEventIds, min($occDates), max($occDates));
+            foreach ($expanded as &$item) {
+                $rType = (string)($item['repeat_type'] ?? 'none');
+                if ($rType === 'none' || $rType === '') {
+                    continue;
+                }
+                $pid = (int)($item['parent_id'] ?? $item['id']);
+                $occ = (string)($item['occurrence_date'] ?? '');
+                $occKey = $pid . '_' . $occ;
+                if (isset($occStatusMap[$occKey])) {
+                    $item['status'] = $occStatusMap[$occKey]['status'];
+                    $item['occurrence_completed_at'] = $occStatusMap[$occKey]['completed_at'] ?? $occStatusMap[$occKey]['updated_at'] ?? null;
+                } else {
+                    $item['status'] = 'pending';
+                    $item['occurrence_completed_at'] = null;
+                }
+            }
+            unset($item);
         }
 
         // Sắp xếp lại danh sách sự kiện theo thứ tự thời gian tăng dần
@@ -214,6 +336,28 @@ class Event
         $stmt->execute(['id' => $id, 'userId' => $userId]);
         $event = $stmt->fetch();
         return $event ?: null;
+    }
+
+    public function findByIdWithOccurrence(int $id, int $userId, ?string $occurrenceDate = null): ?array
+    {
+        $event = $this->findById($id, $userId);
+        if (!$event) {
+            return null;
+        }
+        $origDate = substr((string)$event['start_time'], 0, 10);
+        $targetDate = ($occurrenceDate && preg_match('/^\d{4}-\d{2}-\d{2}$/', $occurrenceDate))
+            ? $occurrenceDate
+            : $origDate;
+        $event['occurrence_date'] = $targetDate;
+
+        $repeatType = (string)($event['repeat_type'] ?? 'none');
+        if (in_array($repeatType, ['daily', 'weekly', 'monthly'], true)) {
+            $map = $this->getOccurrenceStatuses([$id], $targetDate, $targetDate);
+            $occKey = $id . '_' . $targetDate;
+            $event['status'] = isset($map[$occKey]) ? $map[$occKey]['status'] : 'pending';
+            $event['occurrence_completed_at'] = $map[$occKey]['completed_at'] ?? null;
+        }
+        return $event;
     }
 
     public function create(int $userId, array $data): int
@@ -345,9 +489,22 @@ class Event
         return $ok;
     }
 
-    public function updateStatus(int $id, int $userId, string $status): bool
+    public function updateStatus(int $id, int $userId, string $status, ?string $occurrenceDate = null): bool
     {
         $status = in_array($status, ['pending', 'completed'], true) ? $status : 'pending';
+        $existing = $this->findById($id, $userId);
+        if (!$existing) {
+            return false;
+        }
+
+        $repeatType = (string)($existing['repeat_type'] ?? 'none');
+        if (in_array($repeatType, ['daily', 'weekly', 'monthly'], true)) {
+            $targetDate = ($occurrenceDate && preg_match('/^\d{4}-\d{2}-\d{2}$/', $occurrenceDate))
+                ? $occurrenceDate
+                : date('Y-m-d');
+            return $this->setOccurrenceStatus($id, $userId, $targetDate, $status);
+        }
+
         $stmt = $this->db->prepare("
             UPDATE events SET
                 status     = :status,
@@ -537,9 +694,10 @@ class Event
             FROM events e
             LEFT JOIN categories c ON e.category_id = c.id AND (c.user_id = e.user_id OR c.user_id IS NULL)
             LEFT JOIN reminders r ON r.event_id = e.id AND r.user_id = e.user_id AND r.is_sent = 1
+            LEFT JOIN event_occurrence_completions occ ON occ.event_id = e.id AND occ.occurrence_date = CURDATE()
             WHERE e.user_id = :userId
               AND e.deleted_at IS NULL
-              AND e.status NOT IN ('completed', 'cancelled')
+              AND (CASE WHEN e.repeat_type != 'none' THEN COALESCE(occ.status, 'pending') ELSE e.status END) NOT IN ('completed', 'cancelled')
               AND (
                 (e.reminder_at IS NOT NULL AND e.reminder_at <= NOW())
                 OR (e.reminder_minutes IS NOT NULL AND DATE_SUB(e.start_time, INTERVAL e.reminder_minutes MINUTE) <= NOW())

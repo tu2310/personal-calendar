@@ -15,6 +15,7 @@ $modalTodayYmd = date('Y-m-d');
             <form id="eventForm">
                 <div class="modal-body p-3 p-sm-4">
                     <input type="hidden" id="eventId" name="id" value="">
+                    <input type="hidden" id="eventOccurrenceDate" name="occurrence_date" value="">
                     <input type="hidden" id="csrfToken" name="csrf_token" value="<?= htmlspecialchars($modalCsrfToken) ?>">
 
                     <div class="mb-3">
@@ -181,8 +182,8 @@ $modalTodayYmd = date('Y-m-d');
                         <i class="fa-regular fa-bell me-2 text-warning" style="width: 16px;"></i>
                         <span id="detailReminderText">Không bật nhắc nhở</span>
                     </div>
-                    <div class="d-flex align-items-center gap-2 mt-1" style="display: none;">
-                        <span class="badge" id="detailPriorityBadge"></span>
+                    <div class="d-flex align-items-center gap-2 mt-1">
+                        <span class="badge d-none" id="detailPriorityBadge"></span>
                         <span class="badge" id="detailStatusBadge"></span>
                     </div>
                 </div>
@@ -193,15 +194,89 @@ $modalTodayYmd = date('Y-m-d');
                 </div>
             </div>
             <div class="modal-footer justify-content-between p-3">
-                <button type="button" class="btn btn-outline-danger btn-sm" id="btnDetailDelete">
-                    <i class="fa-solid fa-trash-can me-1"></i>Xóa
-                </button>
                 <div class="d-flex gap-2">
+                    <button type="button" class="btn btn-outline-danger btn-sm" id="btnDetailDelete">
+                        <i class="fa-solid fa-trash-can me-1"></i>Xóa
+                    </button>
+                    <button type="button" class="btn btn-light btn-sm" id="btnDetailShareEvent" title="Tạo liên kết chia sẻ riêng sự kiện này">
+                        <i class="fa-solid fa-share-nodes me-1"></i>Chia sẻ lịch này
+                    </button>
+                </div>
+                <div class="d-flex flex-wrap gap-2">
+                    <button type="button" class="btn btn-outline-success btn-sm" id="btnDetailToggleStatus">
+                        <i class="fa-regular fa-circle-check me-1"></i>Đánh dấu hoàn thành
+                    </button>
                     <button type="button" class="btn btn-light btn-sm" data-bs-dismiss="modal">Đóng</button>
                     <button type="button" class="btn btn-primary-soft btn-sm" id="btnDetailEdit">
                         <i class="fa-solid fa-pen-to-square me-1"></i>Chỉnh sửa
                     </button>
                 </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- MODAL TẠO & SAO CHÉP ĐƯỜNG DẪN CHIA SẺ SỰ KIỆN / THEO NGÀY -->
+<div class="modal fade" id="shareLinkModal" tabindex="-1" aria-labelledby="shareLinkModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title fw-semibold" id="shareLinkModalLabel">
+                    <i class="fa-solid fa-share-nodes me-2 text-primary-accent"></i><span id="shareLinkModalTitle">Chia sẻ lịch trình</span>
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
+            </div>
+            <div class="modal-body p-3 p-sm-4">
+                <input type="hidden" id="scopedShareId" value="">
+                <input type="hidden" id="scopedShareType" value="">
+                <input type="hidden" id="scopedShareEventId" value="">
+
+                <div class="p-3 rounded-3 border mb-3" style="background: var(--surface-2); border-color: var(--line) !important;">
+                    <div class="d-flex align-items-center justify-content-between gap-2 mb-1">
+                        <span class="text-muted fw-semibold" style="font-size: 11px;" id="scopedShareTargetLabel">PHẠM VI CHIA SẺ</span>
+                        <span class="share-status-pill is-on" id="scopedShareStatusPill">Đang hoạt động</span>
+                    </div>
+                    <div class="fw-semibold" style="font-size: 14px;" id="scopedShareTargetTitle"></div>
+                    <div class="text-muted mt-1" style="font-size: 12px;" id="scopedShareTargetMeta"></div>
+                    <div class="mt-2 d-none" id="scopedShareDayPickerWrap">
+                        <label for="scopedShareDayInput" class="form-label mb-1" style="font-size: 11px;">Chọn ngày muốn chia sẻ</label>
+                        <input type="date" class="form-control form-control-sm" id="scopedShareDayInput">
+                    </div>
+                </div>
+
+                <div class="mb-3">
+                    <label for="scopedShareUrlInput" class="form-label fw-semibold">Đường dẫn chia sẻ (Chỉ xem, không cần đăng nhập)</label>
+                    <div class="input-group">
+                        <span class="input-group-text"><i class="fa-solid fa-link"></i></span>
+                        <input type="text" class="form-control font-monospace" id="scopedShareUrlInput" readonly style="font-size: 12px;" placeholder="Đang tạo đường dẫn...">
+                        <button type="button" class="btn btn-primary-soft" id="btnCopyScopedShareUrl">
+                            <i class="fa-regular fa-copy me-1"></i>Sao chép
+                        </button>
+                    </div>
+                    <small class="text-muted d-block mt-2" style="font-size: 11px;">
+                        <i class="fa-solid fa-shield-halved text-success me-1"></i>Người nhận chỉ có thể xem đúng phạm vi đã chọn, không thể thêm, sửa hoặc xóa.
+                    </small>
+                </div>
+
+                <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 pt-2 border-top">
+                    <div class="d-flex gap-2">
+                        <a href="#" target="_blank" rel="noopener" class="btn btn-sm btn-light" id="btnPreviewScopedShare">
+                            <i class="fa-solid fa-arrow-up-right-from-square me-1"></i>Mở thử
+                        </a>
+                        <button type="button" class="btn btn-sm btn-light" id="btnRegenScopedShare">
+                            <i class="fa-solid fa-rotate me-1"></i>Tạo link mới
+                        </button>
+                    </div>
+                    <button type="button" class="btn btn-sm btn-outline-danger" id="btnRevokeScopedShare">
+                        <i class="fa-solid fa-ban me-1"></i>Thu hồi link
+                    </button>
+                </div>
+            </div>
+            <div class="modal-footer justify-content-between p-3">
+                <a href="index.php?page=share" class="text-link" style="font-size: 12px;">
+                    Quản lý tất cả đường dẫn <i class="fa-solid fa-arrow-right"></i>
+                </a>
+                <button type="button" class="btn btn-light btn-sm" data-bs-dismiss="modal">Đóng</button>
             </div>
         </div>
     </div>

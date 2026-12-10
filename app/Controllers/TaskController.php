@@ -446,12 +446,13 @@ class TaskController
                 : ('2_' . $startHm . '_' . $endHm . '_0_' . str_pad((string)$id, 8, '0', STR_PAD_LEFT));
 
             $buckets[$dateKey][] = [
-                'id'             => $id,
-                'is_task'        => false,
-                'title'          => (string)$ev['title'],
-                'done'           => $done,
-                'is_overdue'     => false,
-                'time_label'     => $timeLabel,
+                'id'              => $id,
+                'is_task'         => false,
+                'title'           => (string)$ev['title'],
+                'done'            => $done,
+                'is_overdue'      => false,
+                'occurrence_date' => (string)($ev['occurrence_date'] ?? $dateKey),
+                'time_label'      => $timeLabel,
                 'sort_key'       => $sortKey,
                 'is_current'     => false,
                 'location'       => (string)($ev['location'] ?? ''),

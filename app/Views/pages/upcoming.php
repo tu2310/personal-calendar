@@ -79,6 +79,7 @@ $priorityLabels = [
                         $isMultiday = !empty($item['is_multiday']);
                         $timeLabel = trim((string)($item['time_label'] ?? ($item['time'] ?? 'Chưa gắn giờ')));
                         $repeatType = (string)($item['repeat_type'] ?? 'none');
+                        $occDate = (string)($item['occurrence_date'] ?? $dayDate);
                         $priority = (string)($item['priority'] ?? 'medium');
                         $catName = trim((string)($item['category_name'] ?? ''));
                         $catColor = trim((string)($item['category_color'] ?? '')) ?: '#c2410c';
@@ -87,6 +88,7 @@ $priorityLabels = [
                     <div class="task-row today-row upcoming-row <?= $isDone ? 'is-done' : '' ?> <?= $isMultiday ? 'is-multiday' : '' ?>"
                          data-id="<?= $id ?>"
                          data-is-task="<?= $isTask ? '1' : '0' ?>"
+                         data-occurrence-date="<?= htmlspecialchars($occDate) ?>"
                          data-status="<?= $isDone ? 'completed' : 'pending' ?>">
 
                         <?php if ($isMultiday): ?>
@@ -98,6 +100,7 @@ $priorityLabels = [
                                    class="task-check"
                                    data-id="<?= $id ?>"
                                    data-is-task="<?= $isTask ? '1' : '0' ?>"
+                                   data-occurrence-date="<?= htmlspecialchars($occDate) ?>"
                                    <?= $isDone ? 'checked' : '' ?>>
                             <span class="custom-check"><i class="fa-solid fa-check"></i></span>
                         </label>
@@ -136,7 +139,7 @@ $priorityLabels = [
 
                         <a class="today-item-open <?= $isTask ? '' : 'js-open-event-detail' ?>"
                            href="<?= $isTask ? 'index.php?page=tasks&task_id=' . $id : '#event-' . $id ?>"
-                           <?php if (!$isTask): ?>data-event-id="<?= $id ?>"<?php endif; ?>
+                           <?php if (!$isTask): ?>data-event-id="<?= $id ?>" data-occurrence-date="<?= htmlspecialchars($occDate) ?>"<?php endif; ?>
                            aria-label="Xem chi tiết <?= htmlspecialchars($item['title'] ?? '') ?>"
                            title="Chi tiết">
                             <i class="fa-solid fa-chevron-right"></i>

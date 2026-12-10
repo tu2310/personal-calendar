@@ -66,11 +66,21 @@ class ShareController
         }
         unset($collab);
 
+        $scopedLinks = $this->shareModel->getScopedLinksForUser($userId);
+        foreach ($scopedLinks as &$slink) {
+            $slink['share_url'] = self::buildPublicUrl((string)$slink['token']);
+            $slink['is_active'] = (int)$slink['is_active'] === 1;
+            $slink['event_missing'] = ($slink['share_type'] === 'event')
+                && (empty($slink['event_title']) || !empty($slink['event_deleted_at']));
+        }
+        unset($slink);
+
         return [
             'csrf_token'     => Auth::csrfToken(),
             'publicShare'    => $publicShare,
             'shareUrl'       => self::buildPublicUrl($publicShare['token']),
             'shares'         => $collaborators,
+            'scopedLinks'    => $scopedLinks,
             'smtpConfigured' => Mailer::isConfigured(),
             'smtpHost'       => Mailer::config()['host'],
         ];
@@ -354,6 +364,10 @@ class ShareController
             $this->showSharedCalendar();
             return;
         }
+        if (str_starts_with($token, 'se_') || str_starts_with($token, 'sd_')) {
+            $this->showScopedShare($token);
+            return;
+        }
 
         $shareInfo = $this->shareModel->findActivePublicByToken($token);
         if (!$shareInfo) {
@@ -581,6 +595,268 @@ class ShareController
             http_response_code((int)$res['code']);
         }
         echo json_encode($res['data'], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
+    /**
+     * Hiển thị trang xem chia sẻ cho 1 sự kiện cụ thể (`se_...`) hoặc 1 ngày (`sd_...`), chỉ đọc, không cần đăng nhập.
+     */
+    public function showScopedShare(string $token): void
+    {
+        header('X-Robots-Tag: noindex, nofollow');
+
+        $link = $this->shareModel->findActiveScopedLinkByToken($token);
+        $isAvailable = false;
+        $scopeType = str_starts_with($token, 'sd_') ? 'day' : 'event';
+        $ownerName = '';
+        $shareDate = '';
+        $events = [];
+
+        if ($link) {
+            $scopeType = (string)$link['share_type'];
+            $ownerId = (int)$link['user_id'];
+            $ownerName = (string)$link['owner_name'];
+
+            if ($scopeType === 'event') {
+                $eventId = (int)($link['event_id'] ?? 0);
+                if ($eventId > 0) {
+                    $event = $this->eventModel->findById($eventId, $ownerId);
+                    if ($event) {
+                        $isAvailable = true;
+                        $events = [$event];
+                    }
+                }
+            } elseif ($scopeType === 'day') {
+                $shareDate = (string)($link['share_date'] ?? '');
+                if ($shareDate !== '') {
+                    $isAvailable = true;
+                    $events = $this->eventModel->getInRange(
+                        $ownerId,
+                        $shareDate . ' 00:00:00',
+                        $shareDate . ' 23:59:59'
+                    );
+                }
+            }
+        }
+
+        if (!$isAvailable) {
+            http_response_code(404);
+        }
+
+        require __DIR__ . '/../Views/pages/shared_scope_view.php';
+        exit;
+    }
+
+    /**
+     * Xác thực yêu cầu POST + CSRF của chủ sở hữu.
+     */
+    private function requireOwnerPost(): array
+    {
+        Auth::requireLogin();
+        header('Content-Type: application/json; charset=utf-8');
+
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            http_response_code(405);
+            echo json_encode(['success' => false, 'message' => 'Phương thức không được hỗ trợ.'], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+
+        $input = $this->readInput();
+        if (!Auth::verifyCsrf($this->extractCsrf($input))) {
+            http_response_code(403);
+            echo json_encode(['success' => false, 'message' => 'Mã xác thực CSRF không hợp lệ.'], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+
+        return ['userId' => (int)Auth::id(), 'input' => $input];
+    }
+
+    /**
+     * API tạo (hoặc lấy lại link đang hoạt động) cho 1 sự kiện hoặc 1 ngày.
+     */
+    public function apiScopedLinkCreate(): void
+    {
+        ['userId' => $userId, 'input' => $input] = $this->requireOwnerPost();
+
+        $type = is_string($input['share_type'] ?? null) ? trim($input['share_type']) : '';
+        if (!in_array($type, ['event', 'day'], true)) {
+            http_response_code(422);
+            echo json_encode(['success' => false, 'message' => 'Loại chia sẻ không hợp lệ.'], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+
+        $eventId = null;
+        $shareDate = null;
+
+        if ($type === 'event') {
+            $eventId = is_scalar($input['event_id'] ?? null) ? (int)$input['event_id'] : 0;
+            if ($eventId <= 0) {
+                http_response_code(422);
+                echo json_encode(['success' => false, 'message' => 'ID sự kiện không hợp lệ.'], JSON_UNESCAPED_UNICODE);
+                exit;
+            }
+            $event = $this->eventModel->findById($eventId, $userId);
+            if (!$event) {
+                http_response_code(404);
+                echo json_encode(['success' => false, 'message' => 'Không tìm thấy sự kiện hoặc bạn không có quyền chia sẻ sự kiện này.'], JSON_UNESCAPED_UNICODE);
+                exit;
+            }
+        } else {
+            $rawDate = is_string($input['share_date'] ?? null) ? trim($input['share_date']) : '';
+            $dt = DateTime::createFromFormat('Y-m-d', $rawDate);
+            if (!$dt || $dt->format('Y-m-d') !== $rawDate) {
+                http_response_code(422);
+                echo json_encode(['success' => false, 'message' => 'Ngày chia sẻ không hợp lệ (định dạng YYYY-MM-DD).'], JSON_UNESCAPED_UNICODE);
+                exit;
+            }
+            $shareDate = $rawDate;
+        }
+
+        $link = $this->shareModel->getOrCreateScopedLink($userId, $type, $eventId, $shareDate);
+        if (empty($link)) {
+            http_response_code(500);
+            echo json_encode(['success' => false, 'message' => 'Không thể tạo đường dẫn chia sẻ.'], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+
+        $link['is_active'] = (int)$link['is_active'] === 1;
+        $shareUrl = self::buildPublicUrl((string)$link['token']);
+
+        echo json_encode([
+            'success'   => true,
+            'message'   => $type === 'event' ? 'Đường dẫn chia sẻ sự kiện đã sẵn sàng!' : 'Đường dẫn chia sẻ lịch theo ngày đã sẵn sàng!',
+            'link'      => $link,
+            'share_url' => $shareUrl,
+        ], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
+    /**
+     * API thu hồi link chia sẻ sự kiện / theo ngày.
+     */
+    public function apiScopedLinkRevoke(): void
+    {
+        ['userId' => $userId, 'input' => $input] = $this->requireOwnerPost();
+
+        $id = is_scalar($input['id'] ?? null) ? (int)$input['id'] : 0;
+        if ($id <= 0) {
+            http_response_code(422);
+            echo json_encode(['success' => false, 'message' => 'ID liên kết không hợp lệ.'], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+
+        $existing = $this->shareModel->findScopedLinkById($id, $userId);
+        if (!$existing) {
+            http_response_code(404);
+            echo json_encode(['success' => false, 'message' => 'Không tìm thấy liên kết hoặc bạn không có quyền thu hồi.'], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+
+        $ok = $this->shareModel->revokeScopedLink($id, $userId);
+        if (!$ok) {
+            http_response_code(500);
+            echo json_encode(['success' => false, 'message' => 'Không thể thu hồi đường dẫn.'], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+
+        echo json_encode([
+            'success' => true,
+            'message' => 'Đã thu hồi đường dẫn chia sẻ. Người nhận không thể xem tiếp nữa!',
+        ], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
+    /**
+     * API tạo lại đường dẫn chia sẻ mới (vô hiệu hóa link cũ).
+     */
+    public function apiScopedLinkRegenerate(): void
+    {
+        ['userId' => $userId, 'input' => $input] = $this->requireOwnerPost();
+
+        $id = is_scalar($input['id'] ?? null) ? (int)$input['id'] : 0;
+        if ($id <= 0) {
+            http_response_code(422);
+            echo json_encode(['success' => false, 'message' => 'ID liên kết không hợp lệ.'], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+
+        $existing = $this->shareModel->findScopedLinkById($id, $userId);
+        if (!$existing) {
+            http_response_code(404);
+            echo json_encode(['success' => false, 'message' => 'Không tìm thấy liên kết hoặc bạn không có quyền thao tác.'], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+
+        if ($existing['share_type'] === 'event') {
+            $event = $this->eventModel->findById((int)($existing['event_id'] ?? 0), $userId);
+            if (!$event) {
+                http_response_code(404);
+                echo json_encode(['success' => false, 'message' => 'Sự kiện gốc đã bị xóa nên không thể tạo lại link.'], JSON_UNESCAPED_UNICODE);
+                exit;
+            }
+        }
+
+        $updated = $this->shareModel->regenerateScopedToken($id, $userId);
+        if (!$updated) {
+            http_response_code(500);
+            echo json_encode(['success' => false, 'message' => 'Không thể tạo lại đường dẫn.'], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+
+        $updated['is_active'] = (int)$updated['is_active'] === 1;
+        echo json_encode([
+            'success'   => true,
+            'message'   => 'Đã tạo đường dẫn mới. Link cũ đã mất hiệu lực ngay lập tức!',
+            'link'      => $updated,
+            'share_url' => self::buildPublicUrl((string)$updated['token']),
+        ], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
+    /**
+     * API xóa hẳn 1 bản ghi đường dẫn khỏi danh sách quản lý.
+     */
+    public function apiScopedLinkDelete(): void
+    {
+        ['userId' => $userId, 'input' => $input] = $this->requireOwnerPost();
+
+        $id = is_scalar($input['id'] ?? null) ? (int)$input['id'] : 0;
+        if ($id <= 0) {
+            http_response_code(422);
+            echo json_encode(['success' => false, 'message' => 'ID liên kết không hợp lệ.'], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+
+        $existing = $this->shareModel->findScopedLinkById($id, $userId);
+        if (!$existing) {
+            http_response_code(404);
+            echo json_encode(['success' => false, 'message' => 'Không tìm thấy liên kết hoặc bạn không có quyền xóa.'], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+
+        $ok = $this->shareModel->deleteScopedLink($id, $userId);
+        echo json_encode([
+            'success' => $ok,
+            'message' => $ok ? 'Đã xóa liên kết khỏi danh sách.' : 'Không thể xóa liên kết.',
+        ], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
+    /**
+     * API xóa toàn bộ đường dẫn chia sẻ sự kiện & theo ngày của người dùng hiện tại.
+     */
+    public function apiScopedLinkDeleteAll(): void
+    {
+        ['userId' => $userId] = $this->requireOwnerPost();
+
+        $deletedCount = $this->shareModel->deleteAllScopedLinksForUser($userId);
+        echo json_encode([
+            'success'       => true,
+            'deleted_count' => $deletedCount,
+            'message'       => $deletedCount > 0
+                ? "Đã xóa toàn bộ {$deletedCount} đường dẫn chia sẻ."
+                : 'Không có đường dẫn chia sẻ nào để xóa.',
+        ], JSON_UNESCAPED_UNICODE);
         exit;
     }
 }

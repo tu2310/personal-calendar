@@ -197,6 +197,30 @@ INSERT INTO `shares` (`id`, `user_id`, `shared_email`, `role`, `created_at`) VAL
 ('3', '1', 'lan.kehoach@doitac.vn', 'view', '2026-11-21 08:10:36');
 
 -- --------------------------------------------------------
+-- Cấu trúc bảng `share_links` (chia sẻ 1 sự kiện hoặc 1 ngày cụ thể)
+-- --------------------------------------------------------
+DROP TABLE IF EXISTS `share_links`;
+CREATE TABLE `share_links` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `user_id` int unsigned NOT NULL,
+  `share_type` enum('event','day') COLLATE utf8mb4_unicode_ci NOT NULL,
+  `event_id` int unsigned DEFAULT NULL,
+  `share_date` date DEFAULT NULL,
+  `token` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `is_active` tinyint(1) NOT NULL DEFAULT '1',
+  `created_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  `revoked_at` datetime DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uniq_share_links_token` (`token`),
+  KEY `idx_share_links_user` (`user_id`,`is_active`,`created_at`),
+  KEY `idx_share_links_event` (`event_id`),
+  KEY `idx_share_links_date` (`user_id`,`share_date`),
+  CONSTRAINT `fk_share_links_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_share_links_event` FOREIGN KEY (`event_id`) REFERENCES `events` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- --------------------------------------------------------
 -- Cấu trúc bảng `tasks`
 -- --------------------------------------------------------
 DROP TABLE IF EXISTS `tasks`;

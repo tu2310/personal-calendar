@@ -32,6 +32,12 @@
                 <span class="today-icon"><i class="fa-solid fa-calendar-day"></i></span>
                 <span>Hôm Nay</span>
             </button>
+            <?php if (empty($data['is_collaborator'])): ?>
+            <button type="button" class="cal-today-btn cal-share-day-btn" id="calBtnShareDay" title="Chia sẻ toàn bộ lịch trong một ngày">
+                <span class="today-icon"><i class="fa-solid fa-share-nodes"></i></span>
+                <span>Chia sẻ ngày này</span>
+            </button>
+            <?php endif; ?>
         </div>
 
         <!-- Chính giữa: Tiêu đề tháng và năm căn giữa chính xác có icon lịch và line hai bên -->

@@ -3754,3 +3754,422 @@ body.dark .tasks-page-row.is-overdue {
     border-color: var(--primary) !important;
     color: #ffffff !important;
 }
+
+
+/* ===== SCOPED SHARE LINKS (SINGLE EVENT & SINGLE DAY) ===== */
+.fc-daygrid-day-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.fc-day-share-btn {
+    opacity: 0;
+    border: 0;
+    background: var(--primary-soft);
+    color: var(--primary);
+    width: 22px;
+    height: 22px;
+    border-radius: 6px;
+    display: inline-grid;
+    place-items: center;
+    font-size: 10px;
+    margin: 4px 0 0 4px;
+    cursor: pointer;
+    transition: opacity 0.15s ease, transform 0.15s ease, background 0.15s ease;
+}
+
+.fc-daygrid-day:hover .fc-day-share-btn,
+.fc-day-share-btn:focus-visible {
+    opacity: 1;
+}
+
+.fc-day-share-btn:hover {
+    background: var(--primary);
+    color: #ffffff;
+    transform: scale(1.05);
+}
+
+@media (hover: none) {
+    .fc-day-share-btn {
+        opacity: 0.75;
+    }
+}
+
+.scoped-share-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 14px 16px;
+    border-radius: 12px;
+    background: var(--surface-2);
+    border: 1px solid var(--line);
+}
+
+.scoped-share-info {
+    flex: 1 1 320px;
+    min-width: 0;
+}
+
+.scoped-share-title {
+    font-size: 13px;
+    color: var(--text);
+}
+
+.scoped-share-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+}
+
+.scoped-type-badge {
+    display: inline-flex;
+    align-items: center;
+    font-size: 11px;
+    font-weight: 600;
+    padding: 3px 8px;
+    border-radius: 6px;
+}
+
+.scoped-type-badge.is-event {
+    background: var(--primary-soft);
+    color: var(--primary);
+}
+
+.scoped-type-badge.is-day {
+    background: var(--positive-soft);
+    color: var(--positive);
+}
+
+.scope-share-container {
+    max-width: 780px;
+    margin: 0 auto;
+}
+
+.scope-event-card {
+    position: relative;
+    overflow: hidden;
+    padding: 0;
+}
+
+.scope-event-accent {
+    height: 5px;
+    width: 100%;
+}
+
+.scope-event-body {
+    padding: 24px 26px;
+}
+
+.scope-event-title {
+    font-size: 22px;
+    font-weight: 700;
+    letter-spacing: -0.4px;
+    margin: 0;
+    color: var(--text);
+    word-break: break-word;
+}
+
+.scope-meta-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+    gap: 12px;
+}
+
+.scope-meta-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 12px 14px;
+    border-radius: 10px;
+    background: var(--surface-2);
+    border: 1px solid var(--line);
+}
+
+.scope-meta-icon {
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    color: var(--primary);
+    display: grid;
+    place-items: center;
+    font-size: 12px;
+    flex: none;
+}
+
+.scope-meta-item small {
+    display: block;
+    font-size: 11px;
+    color: var(--muted);
+}
+
+.scope-meta-item strong {
+    display: block;
+    font-size: 13px;
+    color: var(--text);
+    margin-top: 2px;
+    word-break: break-word;
+}
+
+.scope-desc-box {
+    padding: 14px 16px;
+    border-radius: 10px;
+    background: var(--surface-2);
+    border: 1px solid var(--line);
+}
+
+.scope-desc-label {
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+    color: var(--muted);
+    margin-bottom: 6px;
+}
+
+.scope-desc-content {
+    font-size: 13px;
+    line-height: 1.6;
+    color: var(--text);
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+.scope-day-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.scope-day-item {
+    display: flex;
+    align-items: stretch;
+    gap: 14px;
+    padding: 16px 18px;
+}
+
+.scope-day-bar {
+    width: 4px;
+    border-radius: 999px;
+    flex: none;
+}
+
+.scope-day-time {
+    width: 108px;
+    flex: none;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-secondary);
+    padding-top: 2px;
+}
+
+.scope-day-content {
+    flex: 1;
+    min-width: 0;
+}
+
+.scope-day-item-title {
+    font-size: 15px;
+    font-weight: 700;
+    margin: 0;
+    color: var(--text);
+    word-break: break-word;
+}
+
+@media (max-width: 600px) {
+    .scope-event-body {
+        padding: 18px 16px;
+    }
+    .scope-day-item {
+        flex-direction: column;
+        gap: 8px;
+        padding: 14px;
+    }
+    .scope-day-bar {
+        width: 100%;
+        height: 4px;
+    }
+    .scope-day-time {
+        width: auto;
+    }
+    .cal-share-day-btn span:not(.today-icon) {
+        display: none;
+    }
+}
+
+
+/* ===== CLICKABLE TODAY PROGRESS BAR & COMPLETED TODAY MODAL ===== */
+.today-progress-strip.is-clickable {
+    cursor: pointer;
+    transition: border-color 0.16s ease, box-shadow 0.16s ease, transform 0.16s ease, background 0.16s ease;
+}
+
+.today-progress-strip.is-clickable:hover,
+.today-progress-strip.is-clickable:focus-visible {
+    border-color: var(--primary);
+    box-shadow: 0 4px 14px rgba(194, 65, 12, 0.1);
+    transform: translateY(-1px);
+    outline: none;
+}
+
+.today-progress-chevron {
+    font-size: 0.7rem;
+    margin-left: 0.3rem;
+    color: var(--muted);
+    transition: transform 0.16s ease, color 0.16s ease;
+}
+
+.today-progress-strip.is-clickable:hover .today-progress-chevron {
+    color: var(--primary);
+    transform: translateX(2px);
+}
+
+.completed-modal-summary {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.4rem;
+    padding: 0.65rem 0.85rem;
+    border-radius: 10px;
+    background: var(--positive-soft);
+    border: 1px solid rgba(21, 128, 61, 0.2);
+    font-size: 0.85rem;
+    color: var(--text);
+}
+
+.completed-modal-summary strong {
+    color: var(--positive);
+}
+
+.completed-modal-summary small {
+    font-size: 0.72rem;
+}
+
+.completed-today-empty {
+    text-align: center;
+    padding: 2rem 1rem;
+    color: var(--muted);
+    font-size: 0.85rem;
+}
+
+.completed-today-empty i {
+    font-size: 2rem;
+    margin-bottom: 0.5rem;
+    display: block;
+    opacity: 0.55;
+}
+
+.completed-today-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+
+.completed-today-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.75rem;
+    padding: 0.7rem 0.85rem;
+    border-radius: 10px;
+    background: var(--surface-2);
+    border: 1px solid var(--line);
+    transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.completed-today-item:hover {
+    border-color: var(--line-strong);
+}
+
+.completed-toggle-btn {
+    border: 0;
+    background: transparent;
+    padding: 0;
+    margin-top: 2px;
+    color: var(--positive);
+    font-size: 1.05rem;
+    line-height: 1;
+    cursor: pointer;
+    flex: none;
+    transition: transform 0.15s ease, opacity 0.15s ease;
+}
+
+.completed-toggle-btn:hover {
+    transform: scale(1.12);
+    opacity: 0.82;
+}
+
+.completed-toggle-btn:disabled {
+    opacity: 0.5;
+    cursor: wait;
+}
+
+.completed-today-copy {
+    flex: 1;
+    min-width: 0;
+}
+
+.completed-today-title {
+    font-size: 0.875rem;
+    font-weight: 600;
+    color: var(--text);
+    word-break: break-word;
+    line-height: 1.4;
+}
+
+.completed-index {
+    color: var(--muted);
+    margin-right: 0.25rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.completed-today-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    margin-top: 0.25rem;
+    font-size: 0.75rem;
+    color: var(--muted);
+}
+
+/* Trạng thái hoàn thành cho sự kiện trên FullCalendar (đồng bộ với Dashboard) */
+.fc-event.fc-event-completed {
+    opacity: 0.7;
+}
+
+.fc-event.fc-event-completed .fc-event-title {
+    text-decoration: line-through;
+    color: var(--muted, #64748b) !important;
+}
+
+.fc-done-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 14px;
+    height: 14px;
+    border-radius: 999px;
+    background: rgba(22, 163, 74, 0.16);
+    color: #16a34a;
+    font-size: 9px;
+    margin-right: 4px;
+    vertical-align: middle;
+    flex-shrink: 0;
+}
+
+body.dark .fc-event.fc-event-completed .fc-event-title {
+    color: #94a3b8 !important;
+}
+
+body.dark .fc-done-badge {
+    background: rgba(74, 222, 128, 0.2);
+    color: #4ade80;
+}

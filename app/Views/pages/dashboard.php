@@ -44,10 +44,19 @@ $priorityLabels = [
             </button>
         </div>
 
-        <div class="today-progress-strip" id="todayProgressBarWrap" data-initial-done="<?= (int)$doneCount ?>" data-total="<?= (int)$totalCount ?>">
+        <div class="today-progress-strip is-clickable"
+             id="todayProgressBarWrap"
+             role="button"
+             tabindex="0"
+             aria-haspopup="dialog"
+             aria-controls="completedTodayModal"
+             title="Nhấn để xem danh sách công việc đã hoàn thành hôm nay"
+             data-initial-done="<?= (int)$doneCount ?>"
+             data-total="<?= (int)$totalCount ?>">
             <div class="today-progress-meta">
                 <span class="today-progress-copy">
                     Hoàn thành <strong id="todayDoneCount"><?= $doneCount ?></strong>/<span id="todayTotalCount"><?= $totalCount ?></span> việc hôm nay
+                    <i class="fa-solid fa-chevron-right today-progress-chevron" aria-hidden="true"></i>
                 </span>
                 <?php if ($overdueCount > 0): ?>
                     <a href="index.php?page=tasks&status=overdue" class="today-overdue-chip" id="todayOverdueChip">
@@ -98,6 +107,7 @@ $priorityLabels = [
                     $isMultiday = !empty($item['is_multiday']);
                     $timeLabel = trim((string)($item['time_label'] ?? 'Chưa gắn giờ'));
                     $repeatType = (string)($item['repeat_type'] ?? 'none');
+                    $occDate = (string)($item['occurrence_date'] ?? date('Y-m-d'));
                     $priority = (string)($item['priority'] ?? 'medium');
                     $catName = trim((string)($item['category_name'] ?? ''));
                     $catColor = trim((string)($item['category_color'] ?? '')) ?: '#c2410c';
@@ -106,6 +116,7 @@ $priorityLabels = [
                 <div class="task-row today-row <?= $idx === 0 ? 'is-first-visible' : '' ?> <?= $idx === $lastIdx ? 'is-last-visible' : '' ?> <?= $isDone ? 'is-done' : '' ?> <?= $isOverdue ? 'is-overdue' : '' ?> <?= $isCurrent ? 'is-current' : '' ?> <?= $isMultiday ? 'is-multiday' : '' ?>"
                      data-id="<?= $id ?>"
                      data-is-task="<?= $isTask ? '1' : '0' ?>"
+                     data-occurrence-date="<?= htmlspecialchars($occDate) ?>"
                      data-is-overdue="<?= !empty($item['is_overdue']) ? '1' : '0' ?>"
                      data-status="<?= $isDone ? 'completed' : 'pending' ?>">
 
@@ -118,6 +129,7 @@ $priorityLabels = [
                                class="task-check"
                                data-id="<?= $id ?>"
                                data-is-task="<?= $isTask ? '1' : '0' ?>"
+                               data-occurrence-date="<?= htmlspecialchars($occDate) ?>"
                                <?= $isDone ? 'checked' : '' ?>>
                         <span class="custom-check"><i class="fa-solid fa-check"></i></span>
                     </label>
@@ -162,7 +174,7 @@ $priorityLabels = [
 
                     <a class="today-item-open <?= $isTask ? '' : 'js-open-event-detail' ?>"
                        href="<?= $isTask ? 'index.php?page=tasks&task_id=' . $id : '#event-' . $id ?>"
-                       <?php if (!$isTask): ?>data-event-id="<?= $id ?>"<?php endif; ?>
+                       <?php if (!$isTask): ?>data-event-id="<?= $id ?>" data-occurrence-date="<?= htmlspecialchars($occDate) ?>"<?php endif; ?>
                        aria-label="Xem chi tiết <?= htmlspecialchars($item['title'] ?? '') ?>"
                        title="Chi tiết">
                         <i class="fa-solid fa-chevron-right"></i>
@@ -173,5 +185,63 @@ $priorityLabels = [
         <?php endif; ?>
     </div>
 </section>
+
+<?php $completedTodayItems = $data['completedTodayItems'] ?? []; ?>
+<!-- MODAL DANH SÁCH CÔNG VIỆC ĐÃ HOÀN THÀNH HÔM NAY -->
+<div class="modal fade" id="completedTodayModal" tabindex="-1" aria-labelledby="completedTodayModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title fw-semibold" id="completedTodayModalLabel">
+                    <i class="fa-solid fa-circle-check me-2 text-success"></i>Công việc đã hoàn thành hôm nay
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
+            </div>
+            <div class="modal-body p-3 p-sm-4">
+                <div class="completed-modal-summary mb-3">
+                    <span>Hoàn thành <strong id="completedModalDone"><?= $doneCount ?></strong>/<span id="completedModalTotal"><?= $totalCount ?></span> công việc.</span>
+                    <small class="text-muted">Nhấn vào dấu tích nếu muốn bỏ hoàn thành</small>
+                </div>
+
+                <div class="completed-today-empty <?= empty($completedTodayItems) ? '' : 'd-none' ?>" id="completedTodayEmpty">
+                    <i class="fa-regular fa-circle-check"></i>
+                    <p class="mb-0">Hôm nay chưa có công việc nào được đánh dấu hoàn thành.</p>
+                </div>
+
+                <ol class="completed-today-list <?= empty($completedTodayItems) ? 'd-none' : '' ?>" id="completedTodayList">
+                    <?php foreach ($completedTodayItems as $idx => $cItem): ?>
+                    <li class="completed-today-item"
+                        data-id="<?= (int)$cItem['id'] ?>"
+                        data-is-task="<?= !empty($cItem['is_task']) ? '1' : '0' ?>">
+                        <button type="button"
+                                class="completed-toggle-btn js-uncomplete-today-item"
+                                data-id="<?= (int)$cItem['id'] ?>"
+                                data-is-task="<?= !empty($cItem['is_task']) ? '1' : '0' ?>"
+                                title="Bỏ đánh dấu hoàn thành"
+                                aria-label="Bỏ hoàn thành <?= htmlspecialchars($cItem['title']) ?>">
+                            <i class="fa-solid fa-circle-check"></i>
+                        </button>
+                        <div class="completed-today-copy">
+                            <div class="completed-today-title">
+                                <span class="completed-index"><?= $idx + 1 ?>.</span>
+                                <span><?= htmlspecialchars($cItem['title']) ?></span>
+                            </div>
+                            <div class="completed-today-meta">
+                                <span><i class="fa-regular fa-calendar me-1"></i>Ngày thực hiện: <?= htmlspecialchars($cItem['execution_date'] ?? date('d/m/Y')) ?></span>
+                                <?php if (!empty($cItem['completed_time'])): ?>
+                                    <span><i class="fa-regular fa-clock me-1"></i>Hoàn thành lúc <?= htmlspecialchars($cItem['completed_time']) ?></span>
+                                <?php endif; ?>
+                            </div>
+                        </div>
+                    </li>
+                    <?php endforeach; ?>
+                </ol>
+            </div>
+            <div class="modal-footer justify-content-end p-3">
+                <button type="button" class="btn btn-light btn-sm" data-bs-dismiss="modal">Đóng</button>
+            </div>
+        </div>
+    </div>
+</div>
 
 <?php require_once __DIR__ . '/../partials/event_modals.php'; ?>

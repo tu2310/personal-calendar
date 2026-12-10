@@ -179,4 +179,81 @@ $smtpHost = (string)($data['smtpHost'] ?? '');
             </div>
         </div>
     </div>
+
+    <!-- Quản lý đường dẫn chia sẻ từng sự kiện & theo ngày -->
+    <div class="col-12">
+        <div class="panel">
+            <?php $scopedLinks = $data['scopedLinks'] ?? []; ?>
+            <div class="panel-heading flex-wrap">
+                <div>
+                    <h2>Đường dẫn chia sẻ sự kiện &amp; theo ngày</h2>
+                    <p>Quản lý các liên kết chỉ xem cho từng sự kiện riêng lẻ hoặc lịch trọn một ngày</p>
+                </div>
+                <div class="d-flex align-items-center gap-2 flex-wrap">
+                    <button type="button" class="btn btn-outline-danger btn-sm" id="btnDeleteAllScopedLinks" <?= empty($scopedLinks) ? 'disabled' : '' ?>>
+                        <i class="fa-solid fa-trash-can me-1"></i>Xóa tất cả
+                    </button>
+                </div>
+            </div>
+
+            <div class="d-flex flex-column gap-2" id="scopedShareLinksList">
+                <div class="text-muted text-center py-4 <?= empty($scopedLinks) ? '' : 'd-none' ?>" id="scopedShareLinksEmpty">
+                    Chưa có đường dẫn chia sẻ sự kiện hoặc theo ngày nào. Bạn có thể bấm <strong>Chia sẻ lịch này</strong> khi xem chi tiết sự kiện hoặc <strong>Chia sẻ ngày này</strong> trên Lịch.
+                </div>
+                <?php foreach ($scopedLinks as $slink):
+                    $isActive = !empty($slink['is_active']);
+                    $isEvent = ($slink['share_type'] ?? 'event') === 'event';
+                    $isMissing = !empty($slink['event_missing']);
+                    $scopeTitle = $isEvent
+                        ? ($isMissing ? 'Sự kiện đã bị xóa' : (string)($slink['event_title'] ?? 'Sự kiện'))
+                        : ('Lịch ngày ' . date('d/m/Y', strtotime((string)$slink['share_date'])));
+                    $scopeMeta = $isEvent
+                        ? (!$isMissing && !empty($slink['event_start_time'])
+                            ? date('d/m/Y H:i', strtotime((string)$slink['event_start_time'])) . ' – ' . date('H:i', strtotime((string)$slink['event_end_time']))
+                            : 'Sự kiện không còn tồn tại')
+                        : 'Toàn bộ sự kiện trong ngày';
+                ?>
+                <div class="scoped-share-row" data-link-id="<?= (int)$slink['id'] ?>">
+                    <div class="scoped-share-info">
+                        <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
+                            <span class="scoped-type-badge <?= $isEvent ? 'is-event' : 'is-day' ?>">
+                                <i class="fa-solid <?= $isEvent ? 'fa-calendar-check' : 'fa-calendar-day' ?> me-1"></i>
+                                <?= $isEvent ? '1 sự kiện' : 'Theo ngày' ?>
+                            </span>
+                            <strong class="scoped-share-title"><?= htmlspecialchars($scopeTitle) ?></strong>
+                            <span class="share-status-pill <?= ($isActive && !$isMissing) ? 'is-on' : 'is-off' ?> js-scoped-status-pill">
+                                <?= $isMissing ? 'Sự kiện đã xóa' : ($isActive ? 'Đang hoạt động' : 'Đã thu hồi') ?>
+                            </span>
+                        </div>
+                        <small class="text-muted d-block mb-2"><?= htmlspecialchars($scopeMeta) ?></small>
+                        <div class="input-group input-group-sm" style="max-width: 560px;">
+                            <input type="text" class="form-control font-monospace js-scoped-url-input" value="<?= htmlspecialchars((string)$slink['share_url'], ENT_QUOTES, 'UTF-8') ?>" readonly style="font-size: 11px;">
+                            <button type="button" class="btn btn-light btn-copy-scoped-link" data-url="<?= htmlspecialchars((string)$slink['share_url'], ENT_QUOTES, 'UTF-8') ?>" <?= ($isActive && !$isMissing) ? '' : 'disabled' ?>>
+                                <i class="fa-regular fa-copy me-1"></i>Sao chép
+                            </button>
+                        </div>
+                    </div>
+                    <div class="scoped-share-actions">
+                        <a href="<?= htmlspecialchars((string)$slink['share_url'], ENT_QUOTES, 'UTF-8') ?>" target="_blank" rel="noopener" class="btn btn-sm btn-light js-scoped-preview-btn <?= ($isActive && !$isMissing) ? '' : 'disabled' ?>">
+                            <i class="fa-solid fa-arrow-up-right-from-square me-1"></i>Mở
+                        </a>
+                        <?php if (!$isMissing): ?>
+                        <button type="button" class="btn btn-sm btn-light btn-regen-scoped-link" data-id="<?= (int)$slink['id'] ?>" title="Tạo đường dẫn mới và kích hoạt lại">
+                            <i class="fa-solid fa-rotate me-1"></i>Tạo lại link
+                        </button>
+                        <?php endif; ?>
+                        <?php if ($isActive && !$isMissing): ?>
+                        <button type="button" class="btn btn-sm btn-light text-danger btn-revoke-scoped-link" data-id="<?= (int)$slink['id'] ?>">
+                            <i class="fa-solid fa-ban me-1"></i>Thu hồi
+                        </button>
+                        <?php endif; ?>
+                        <button type="button" class="btn btn-sm btn-light text-danger btn-delete-scoped-link" data-id="<?= (int)$slink['id'] ?>" title="Xóa khỏi danh sách">
+                            <i class="fa-solid fa-trash-can"></i>
+                        </button>
+                    </div>
+                </div>
+                <?php endforeach; ?>
+            </div>
+        </div>
+    </div>
 </div>

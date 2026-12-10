@@ -139,7 +139,11 @@ if (str_starts_with($page, 'api-') && $page !== 'api-settings-save' && $page !==
 // 3. Định tuyến các API JSON (bọc try/catch ẩn SQL & stacktrace khi lỗi bất ngờ)
 if (str_starts_with($page, 'api-')) {
     try {
-        // 3.1. Sự kiện & Lịch trình
+        // 3.1. Sự kiện & Lịch trình & Dashboard
+        if ($page === 'api-dashboard-completed-today') {
+            (new DashboardController())->apiCompletedToday();
+            exit;
+        }
         if ($page === 'api-events') {
             (new EventController())->apiEvents();
             exit;
@@ -282,6 +286,26 @@ if (str_starts_with($page, 'api-')) {
         }
         if ($page === 'api-share-revoke') {
             (new ShareController())->apiRevoke();
+            exit;
+        }
+        if ($page === 'api-share-link-create') {
+            (new ShareController())->apiScopedLinkCreate();
+            exit;
+        }
+        if ($page === 'api-share-link-revoke') {
+            (new ShareController())->apiScopedLinkRevoke();
+            exit;
+        }
+        if ($page === 'api-share-link-regenerate') {
+            (new ShareController())->apiScopedLinkRegenerate();
+            exit;
+        }
+        if ($page === 'api-share-link-delete') {
+            (new ShareController())->apiScopedLinkDelete();
+            exit;
+        }
+        if ($page === 'api-share-link-delete-all') {
+            (new ShareController())->apiScopedLinkDeleteAll();
             exit;
         }
 
