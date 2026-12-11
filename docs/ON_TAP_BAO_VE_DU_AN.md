@@ -1,6 +1,6 @@
 # Tài Liệu Ôn Tập Bảo Vệ Dự Án — Personal Calendar
 
-> Đối chiếu từ mã nguồn thực tế của repo tại commit `41b5a1c` (`11` bảng DB, `44` file PHP trong `app/`, ~`70` route trong `index.php`, `public/assets/js/app.js` ~`4.150` dòng).  
+> Đối chiếu từ mã nguồn thực tế của repo (đồng bộ tới commit `5a89861`: thêm `event_occurrence_completions`, `share_links`, `shared_scope_view.php` và `11` file kiểm thử trong `tests/`; trước đó khảo sát nền ở `41b5a1c`).  
 > Xem thêm tổng quan cơ bản tại [HUONG_DAN_DU_AN.md](HUONG_DAN_DU_AN.md) và đặc tả yêu cầu tại [SRS.md](SRS.md).
 
 ---
@@ -346,3 +346,126 @@ Chủ động trình bày rõ giới hạn hiện tại sẽ giúp hội đồng
 | 8 | `npm test` chỉ chạy `1/8` file test; test chạy trực tiếp trên DB thật | `scripts/dev.mjs:265`, `test_phase3_suite.php:42-44` | **Nặng** |
 | 9 | Chứa địa chỉ email cá nhân thật trong file test | `tests/test_phase3_suite.php:44` | **Nặng** |
 | 10 | Cookie phiên thiếu `Secure`/`SameSite`; link cộng tác viên không hết hạn | `Auth.php:13-14`, `Share.php:78` | **Khó** |
+
+---
+
+## 10. Bộ Gợi Ý Trả Lời Chuẩn Hội Đồng (Đầy Đủ 48 Câu — Đồng Bộ Commit `5a89861`)
+
+> **Lưu ý cập nhật sau commit `5a89861` (`thêm chia sẻ`):**
+> - Lỗi chí mạng **`[A2]` đã được vá triệt để** nhờ bổ sung bảng `event_occurrence_completions` ([migration_recurring_completions.sql](../database/migration_recurring_completions.sql)) với `UNIQUE KEY (event_id, occurrence_date)` → tích hoàn thành 1 buổi lặp chỉ áp dụng cho đúng ngày đó, ngày mai vẫn giữ `pending` độc lập.
+> - Bổ sung chức năng **Chia sẻ theo phạm vi** (`share_links` — chia sẻ **1 sự kiện cụ thể** hoặc **lịch theo 1 ngày**, xem [migration_share_links.sql](../database/migration_share_links.sql) và [shared_scope_view.php](../app/Views/pages/shared_scope_view.php)), API `api-dashboard-completed-today`, cùng `3` bộ test mới (`test_dashboard_completed_today.php`, `test_scoped_share.php`, `test_sync_dashboard_calendar.php` → tổng `11` file test trong `tests/`).
+> - Có **5 câu bẫy mà code thực tế làm tốt hơn câu hỏi gài**: **`A2`** (đã vá ở `5a89861`), **`B14`**, **`B15`**, **`B16`/`C7`**, **`B21`/`C8`** — hãy mở đúng dòng code để phản biện tự tin trước hội đồng.
+
+---
+
+### 10.1. Gợi ý trả lời 10 câu chí mạng (`A1–A10`)
+
+- **`[A1]` Kéo thả 1 buổi của sự kiện lặp hằng ngày:**
+  - *Trả lời thẳng:* Khi kéo buổi ngày mai sang `15h`, JS gửi `parent_id` (`app.js`) và `EventController.php` tách lấy ID gốc, nên **mốc gốc của cả chuỗi bị dời sang ngày/giờ mới** và toàn bộ các buổi lặp dịch theo (phiên bản hiện tại chưa hỗ trợ sửa giờ riêng 1 buổi đơn lẻ).
+  - *Đáp câu nối tiếp (thiết kế giống Google Calendar):* Mở rộng thêm bảng `event_exceptions(id, parent_event_id, original_date, action ENUM('modified','cancelled'), new_start, new_end, new_title)`. Khi `expandRecurringEvents()` sinh buổi ảo, nếu gặp `original_date` bị `cancelled` thì bỏ qua, nếu `modified` thì ghi đè thời gian riêng cho ngày đó.
+
+- **`[A2]` Tích hoàn thành 1 buổi của sự kiện lặp hằng ngày *(ĐÃ ĐƯỢC VÁ Ở `5a89861` — PHẢN BIỆN LẠI NGAY!)*:**
+  - *Trả lời thẳng:* **Ngày mai VẪN CHƯA hoàn thành (vẫn là `pending`)!** Ở commit `5a89861`, nhóm đã tách trạng thái hoàn thành từng buổi sang bảng riêng **`event_occurrence_completions`** ([migration_recurring_completions.sql](../database/migration_recurring_completions.sql)) có khóa duy nhất `UNIQUE KEY uniq_event_occ (event_id, occurrence_date)`. Khi tích xong buổi hôm nay, hệ thống chỉ ghi nhận cho cặp `(event_id, ngày hôm nay)`, còn khuôn mẫu gốc vẫn giữ `pending` nên các buổi khác hoàn toàn độc lập.
+  - *Đáp câu nối tiếp (`1752d48`):* Commit `1752d48` áp dụng cho sự kiện đơn lẻ (khi dời 1 sự kiện quá khứ đã xong sang hôm nay/tương lai thì reset về `pending` để hiện lại trên `Hôm nay`), không xung đột với bảng `event_occurrence_completions` của sự kiện lặp.
+
+- **`[A3]` Commit lớn (`b34f945`, `48affca`, `5a89861`, 7 commit ngày 01/12) & giải thích `countActiveAdmins()`:**
+  - *Trả lời thẳng:* Nêu rõ phân công giữa 2 thành viên (Tú phụ trách chính Backend/Admin/Share/Recurring, Vinh phụ trách UI/UX, Dev Runner, kiểm thử) và thừa nhận thẳng: nhóm làm nhiều phần cục bộ rồi mới gộp commit nên phát sinh commit lớn (rút kinh nghiệm chia nhỏ commit theo tính năng). Nếu có dùng công cụ AI hỗ trợ viết khung/test thì nói trung thực nhưng khẳng định nhóm tự đọc hiểu, tự sửa lỗi và tự viết test kiểm chứng.
+  - *Giải thích `countActiveAdmins()` (`AdminController.php:158,192,257`):* Đếm số tài khoản có `role = 'admin'` và `status = 'active'`. Trước khi hạ quyền, khóa hoặc xóa một admin đang hoạt động, nếu `countActiveAdmins() <= 1` thì chặn và trả `422` để tránh hệ thống rơi vào tình trạng còn `0` quản trị viên.
+
+- **`[A4]` Hai admin cùng hạ quyền lẫn nhau (Race Condition):**
+  - *Trả lời thẳng:* Thừa nhận thẳng đây là lỗ hổng *check-then-act*: `AdminController.php:158` chạy `SELECT COUNT(*)` rồi mới chạy `UPDATE`, chưa bọc transaction. Nếu 2 admin bấm hạ quyền nhau ở cùng mili-giây, cả hai đều đọc được `count = 2` rồi cùng hạ quyền đối phương → hệ thống mất sạch admin.
+  - *Đáp câu nối tiếp:* Bọc trong `$db->beginTransaction()` và khóa bản ghi bằng `SELECT id FROM users WHERE role = 'admin' AND status = 'active' FOR UPDATE`, kiểm tra `count($rows) > 1` rồi mới `UPDATE` và `commit()`.
+
+- **`[A5]` Tài khoản mặc định `admin/admin`, ngoại lệ login & thiếu Rate Limit:**
+  - *Trả lời thẳng:* `admin/admin` (`README.md:24-25`, `bootstrap-db.php:261-263`) là dữ liệu seed để chạy nhanh ở local, còn ngoại lệ `$email !== 'admin'` (`AuthController.php:56`) cho phép gõ nhanh `admin` khi test. Thừa nhận thẳng: **trước khi lên production bắt buộc tắt/xóa seed mặc định, bỏ ngoại lệ `'admin'` và bổ sung Rate Limit**.
+  - *Đáp câu nối tiếp:* Mật khẩu tối thiểu 6 ký tự (`AuthController.php:159`) mới phù hợp demo; bản production cần tối thiểu `8–12` ký tự kết hợp giới hạn đăng nhập sai `5 lần / 15 phút` theo IP + tài khoản.
+
+- **`[A6]` Lệch tài liệu `SRS.md` (Pomodoro trên Dashboard & Web Push):**
+  - *Trả lời thẳng:* Thừa nhận `docs/SRS.md` viết ở giai đoạn đầu chưa kịp cập nhật 2 thay đổi: (1) Pomodoro đã được ẩn khỏi menu chính ở `5b5dcb0` (cần dọn route nếu không dùng nữa); (2) nhắc lịch thực tế là **Browser Notification API** (`new Notification()`) kết hợp polling mỗi `30s` (`setInterval(checkReminders, 30000)`), **không phải Web Push** (không có Service Worker/VAPID).
+  - *Đáp câu nối tiếp:* Tắt tab trình duyệt sẽ **không nhận được nhắc**; muốn nhắc nền cần bổ sung Service Worker + Push API + Cron Job server.
+
+- **`[A7]` Mở 3 tab cùng polling `api-reminders-check` → trùng thông báo?**
+  - *Trả lời thẳng:* Hiện `Notification.php:222` dùng `INSERT ... WHERE NOT EXISTS (...)` nhưng bảng `notifications` mới có index thường chứ chưa có `UNIQUE KEY`. Nếu 3 tab gửi request đồng thời ở cùng một tích tắc vẫn có rủi ro tạo trùng.
+  - *Đáp câu nối tiếp:* Thêm cột ngày chống trùng `dedupe_date DATE` và đặt `UNIQUE KEY uniq_notif_daily (user_id, reference_type, reference_id, dedupe_date)`, sau đó dùng `INSERT IGNORE` (hoặc bắt mã lỗi trùng `23000`).
+
+- **`[A8]` Admin xóa user (`ON DELETE CASCADE`):**
+  - *Trả lời thẳng:* `User::deleteById()` xóa cứng (`DELETE FROM users WHERE id = :id`). Nhờ `ON DELETE CASCADE`, MySQL tự động xóa toàn bộ dữ liệu liên quan (`events`, `event_occurrence_completions`, `tasks`, `categories`, `notifications`, `reminders`, `shares`, `share_links`, `habits`, `habit_logs`, `pomodoro_sessions`, `assignments`), nên mọi link chia sẻ của user đó cũng bị hủy ngay và **không thể khôi phục**.
+  - *Đáp câu nối tiếp:* Hiện chưa có bảng `audit_logs`; hướng nâng cấp là chuyển `users` sang xóa mềm (`deleted_at`) kèm lưu nhật ký thao tác admin.
+
+- **`[A9]` `public_shares` lệch file SQL & `Share::__construct()` chạy DDL:**
+  - *Trả lời thẳng:* `Share.php:15` gọi `ensureSchema()` là giải pháp tiện lợi tạm thời để máy mới pull về không lỗi thiếu bảng nếu quên chạy migration. Thừa nhận đây là **anti-pattern ở production** vì tốn truy vấn `SHOW COLUMNS` mỗi request và làm 2 file SQL lệch nhau (`personal_calendar.sql` vs `personal_calendar_hosting.sql`).
+  - *Đáp câu nối tiếp:* Nếu user MySQL trên hosting bị chặn quyền `CREATE`/`ALTER`, constructor sẽ ném `PDOException` làm lỗi trang Chia sẻ. Cách đúng là hợp nhất 1 file schema chuẩn + chạy migration 1 lần duy nhất lúc deploy (`scripts/bootstrap-db.php`).
+
+- **`[A10]` `npm test` chỉ chạy `1/11` file test & dùng DB thật:**
+  - *Trả lời thẳng:* Hiện `scripts/dev.mjs:265` mới chạy tự động `tests/test_phase3_suite.php` (`30` ca), còn `10` file test khác (gồm `test_admin_rbac.php`, `test_public_share.php`, `test_scoped_share.php`, `test_dashboard_completed_today.php`, `test_sync_dashboard_calendar.php`, `test_recurring_events.php`, `test_mailer.php`, `test_pomodoro_db.php`, `notification_flows_test.php`, `live_http_e2e_flows.php`) đang chạy bằng PHP CLI và dùng chung DB local `personal_calendar`.
+  - *Đáp câu nối tiếp:* Lỗi `A2` nay đã có test đồng bộ ở `tests/test_dashboard_completed_today.php` và `tests/test_sync_dashboard_calendar.php`; hướng cải tiến tiếp là tách `.env.testing` trỏ sang DB test riêng và gom tất cả vào `npm test`.
+
+---
+
+### 10.2. Gợi ý trả lời 30 câu theo nhóm (`B1–B30`)
+
+#### Nghiệp vụ (`B1–B5`)
+- **`[B1]` Lặp hằng tháng ngày 31 vào tháng 2:** `Event.php:161-162` lấy `min($origDay, $daysInMonth)` nên tháng 2 rơi vào **28/02** (hoặc **29/02** năm nhuận). *Nối tiếp:* Sang tháng 3 **có quay lại đúng 31/03** vì luôn đối chiếu từ `$origDay = 31` ban đầu.
+- **`[B2]` Sự kiện lặp vô hạn từ năm 2020:** Hiện chưa có cột `repeat_until` / `repeat_count`, và `Event.php:35` tải mọi sự kiện có `repeat_type != 'none'` (dù `expandRecurringEvents()` đã nhảy bằng `$skip`). *Nối tiếp:* Với `1.000` sự kiện lặp sẽ tăng tải PHP; hướng vá là thêm `repeat_until` + index `(user_id, repeat_type, repeat_until)`.
+- **`[B3]` Commit `1752d48` tự reset `completed` → `pending`:** Giúp sự kiện đơn lẻ từ quá khứ khi được kéo dời sang hôm nay/tương lai tự mở lại trạng thái chờ làm để hiện trên màn `Hôm nay`. *Nối tiếp:* Nếu dời sang ngày khác trong quá khứ thì giữ nguyên `completed`.
+- **`[B4]` Admin tự nhập `new_password` khi reset:** `AdminController.php:211-238` cho phép cấp mật khẩu tạm (6–128 ký tự) để hỗ trợ nhanh khi local chưa bật SMTP. Thừa nhận nhược điểm là admin biết mật khẩu tạm và user chưa bị buộc đổi lại; hướng nâng cấp là gửi link reset 1 lần qua email hoặc thêm cờ `must_change_password = 1`.
+- **`[B5]` Mời cộng tác viên nhưng gửi mail lỗi:** `ShareController.php:215` ghi bảng `shares` trước rồi mới gọi `Mailer::send()`, nên **quyền và link `sc_...` vẫn đã được tạo** (chủ lịch có thể copy gửi tay). *Nối tiếp:* Vì gửi mail đồng bộ timeout `15s` (`Mailer.php:10`), SMTP treo sẽ làm request chờ tối đa 15s rồi trả cảnh báo; hướng nâng cấp là gửi mail bất đồng bộ qua queue/cron.
+
+#### Kiến trúc & CSDL (`B6–B10`)
+- **`[B6]` `index.php` nhiều nhánh `if`:** Ở quy mô đồ án, Front Controller tuần tự giúp dễ nhìn luồng bảo vệ từ trên xuống. *Nối tiếp:* Đặt nhầm `Auth::requireLogin()` xuống sau `api-*` sẽ làm lộ toàn bộ API cho khách; khi mở rộng cần tách thành bảng route (*route map*) kèm middleware.
+- **`[B7]` Hai file SQL schema lệch nhau:** `personal_calendar_hosting.sql` tách riêng cho môi trường shared hosting nên dễ lệch với `personal_calendar.sql` (cần chuẩn hóa về 1 nguồn schema + thư mục `database/migrations/` chạy tuần tự).
+- **`[B8]` Tách `shares`, `public_shares`, `share_links` và bảng `assignments`:**
+  - `public_shares`: **1-1 với user** — quản lý link chia sẻ toàn bộ lịch công khai (`is_enabled`, `show_details`).
+  - `shares`: **1-N với user** — danh sách cộng tác viên theo `shared_email` kèm quyền `view`/`edit` và `access_token` riêng (`sc_...`).
+  - `share_links` *(mới ở `5a89861`)*: **1-N với user** — chia sẻ phạm vi hẹp theo **1 sự kiện** (`share_type='event'`) hoặc **1 ngày cụ thể** (`share_type='day'`), có `is_active` và `revoked_at`.
+  - **`assignments` (trả lời trung thực):** Bảng thừa từ thiết kế schema ban đầu, hiện không có file PHP nào trong `app/` sử dụng — cần xóa gọn ở đợt dọn DB.
+- **`[B9]` `app.js` lớn dồn 1 file:** Gộp chung 1 file để chạy trực tiếp không cần build tool/bundler. *Nối tiếp:* Lỗi trùng `escapeHtml` từng xảy ra khi ghép code mới vào cuối file mà không rà đầu file (đã vá còn duy nhất `app.js:6`); hướng cải tiến là tách thành các ES Modules theo tính năng.
+- **`[B10]` `lich-todo-ui/` (43 file) và route Pomodoro:** `lich-todo-ui/` là prototype giao diện tĩnh ban đầu (không được app PHP gọi tới); Pomodoro đã ẩn khỏi menu ở `5b5dcb0` nhưng chưa gỡ route — cả hai cần dọn sạch khi đóng gói phát hành.
+
+#### Bảo mật (`B11–B16`)
+- **`[B11]` Cookie phiên thiếu `Secure` / `SameSite`:** `Auth.php:13-14` mới bật `HttpOnly` và `use_only_cookies` để chạy thuận tiện trên HTTP local (`127.0.0.1:8080`). Lên HTTPS cần cấu hình `session_set_cookie_params(['secure' => true, 'httponly' => true, 'samesite' => 'Lax'])`. *Nối tiếp:* Thời gian timeout hiện theo mặc định PHP (`session.gc_maxlifetime` = 24 phút), nên bổ sung kiểm tra idle timeout chủ động trong `Auth::init()`.
+- **`[B12]` Link cộng tác `sc_...` (và `share_links`) không hết hạn & nằm trên URL:** Token sinh bằng CSPRNG 128-bit (`bin2hex(random_bytes(16))`) khó đoán, nhưng chưa có `expires_at` và nằm trên query string. *Nối tiếp:* Khi chủ lịch bấm Thu hồi (`api-share-revoke` / `api-share-link-revoke`), quyền mất hiệu lực **ngay lập tức** (`404`). Hướng cải tiến: bổ sung `expires_at` và header `Referrer-Policy: no-referrer`.
+- **`[B13]` CSRF của cộng tác viên không đăng nhập:** `Auth::init()` tạo PHP session ẩn danh cho trình duyệt mở trang `shared-calendar` và nhúng `csrf_token` vào trang; mọi lệnh ghi đi qua `requireCollaboratorEditor()` (`ShareController.php:517-546`) đều kiểm tra `POST` + CSRF + đọc lại `role === 'edit'` từ DB. *Nối tiếp:* Chủ lịch đổi quyền sang `view` thì ngay request kế tiếp bị chặn `403`.
+- **`[B14]` Cộng tác viên quyền `edit` xóa sự kiện *(Điểm cộng từ code thật!)*:** Có thể xóa qua `deleteForUser($ownerId)`, **nhưng `Event::delete()` dùng xóa mềm (`deleted_at = NOW()`)** nên sự kiện đi vào **Thùng rác (`trash.php`)** và chủ lịch vẫn khôi phục lại được. Hạn chế cần nêu: chưa có bảng audit log ghi tên cộng tác viên nào đã xóa.
+- **`[B15]` Admin tự khóa / tự xóa chính mình *(BẪY — PHẢN BIỆN LẠI NGAY!)*:** **KHÔNG ĐƯỢC**, kể cả khi có nhiều admin! Cả 3 API đều có chốt chặn `if ($targetId === $adminId)` trả **`422`** trước cả check `countActiveAdmins()`: tự đổi quyền (`AdminController.php:148-150`), tự khóa (`:182-184`, đã test ca 11 tại `test_admin_rbac.php:179`), tự xóa (`:248-250`).
+- **`[B16]` Email HTML / Header Injection & tự viết Mailer *(Điểm cộng từ code thật!)*:**
+  - HTML escape bằng `htmlspecialchars(..., ENT_QUOTES, 'UTF-8')` (`ShareController.php:238`).
+  - Header SMTP chặn CR/LF injection qua `Mailer::sanitizeHeaderValue()` (`Mailer.php:162`, có unit test ở `tests/test_mailer.php:33-38`) và mã hóa `From`/`Subject` theo chuẩn UTF-8 Base64.
+  - *Vì sao không dùng PHPMailer:* Để dự án chạy thuần PHP không cần cài Composer/vendor trên shared hosting miễn phí; với dự án thương mại lớn nên dùng PHPMailer/Symfony Mailer.
+
+#### Dữ liệu & Đồng thời (`B17–B20`)
+- **`[B17]` Hosting chặn `SET time_zone`:** `Database.php:5` đặt PHP là `+07:00`, còn `:81-83` nuốt lỗi nếu MySQL chặn `SET time_zone`. Nếu MySQL đang để UTC thì `CURDATE()` sẽ lệch 7 tiếng so với PHP `date('Y-m-d')` (0h–7h sáng màn `Hôm nay` bị lệch ngày). *Nối tiếp:* Hướng chuẩn là lưu toàn bộ thời gian bằng **UTC** trong DB, truyền mốc ngày từ PHP nhất quán và quy đổi sang múi giờ người dùng khi hiển thị.
+- **`[B18]` Hai cộng tác viên cùng sửa 1 sự kiện:** Hiện dùng *last-write-wins*. *Nối tiếp:* Trả **`409 Conflict`** khi thêm cột `version`, client gửi `version` đã đọc và server chỉ `UPDATE ... WHERE id = :id AND version = :v`; nếu `rowCount() === 0` thì báo xung đột.
+- **`[B19]` Bấm Lưu 2 lần liên tiếp:** Backend chưa có `idempotency key`. *Nối tiếp:* Frontend `app.js` khóa (disable) nút gửi trong lúc `fetch()` chạy để chặn bấm đúp cơ bản; lên production cần thêm `X-Idempotency-Key` phía server.
+- **`[B20]` Xóa danh mục thì sự kiện ra sao:** Khóa ngoại `fk_events_category` là `ON DELETE SET NULL` (`personal_calendar.sql:81`), nên **sự kiện không bị mất**, chỉ đặt `category_id = NULL` (áp dụng giống nhau khi Admin xóa danh mục hệ thống).
+
+#### Kiểm thử & Chất lượng (`B21–B23`)
+- **`[B21]` `test_admin_rbac.php` & test IDOR *(PHẢN BIỆN LẠI NGAY!)*:** `tests/test_admin_rbac.php` chạy **27 ca E2E HTTP thật** qua cURL + cookie jar: ca `9` (`:166`) chặn user thường vào trang admin (`302`), ca `10` (`:172`) chặn user thường gọi API admin (`403 Forbidden`), ca `11` (`:179`) chặn admin tự khóa (`422`), ca `23` (`:280`) chặn user thường xóa danh mục hệ thống (`403`). Còn kiểm thử **IDOR** giữa User A và User B nằm trong `tests/test_phase3_suite.php` và `tests/live_http_e2e_flows.php`.
+- **`[B22]` Dọn dữ liệu sau test & CI:** Các file test đều xóa bản ghi test ở cuối file (ví dụ ca `25` của `test_admin_rbac.php` xóa user test) nên chạy lặp nhiều lần vẫn pass. *Nối tiếp:* Chưa có GitHub Actions CI; có thể thêm workflow chạy `npm run lint` + tất cả file `tests/` trên container MySQL.
+- **`[B23]` `test_mailer.php` có gửi mail thật không *(PHẢN BIỆN LẠI NGAY!)*:** **KHÔNG!** `tests/test_mailer.php:1-71` là unit test thuần kiểm tra cục bộ `isConfigured()`, chặn CR/LF header injection, tạo MIME Base64/dot-stuffing và từ chối email sai định dạng trước khi kết nối SMTP.
+
+#### Triển khai & Vận hành (`B24–B26`)
+- **`[B24]` `.htaccess` chặn gì & lên Nginx:** Mở `.htaccess:1-18`: (1) `Options -Indexes` tắt duyệt thư mục; (2) `<FilesMatch>` chặn `.env*`, `.git*`, `.htaccess`, `package*.json`, `README.md`; (3) `RedirectMatch 403 ^/(app|database|scripts|tests|docs)(/|$)` chặn truy cập web vào mã nguồn, SQL và cả thư mục **`tests/`**. *Nối tiếp:* Nginx không đọc `.htaccess`, cần viết lại bằng khối `location ... { deny all; }` hoặc đặt web root vào thư mục `public/`.
+- **`[B25]` Sao lưu CSDL & Log lỗi:** Hiện chưa có script backup tự động hay logger riêng (dùng error log mặc định của PHP/Apache). *Nối tiếp:* Lên production cài cron chạy `mysqldump` nén theo ngày sang bộ nhớ ngoài, tắt `display_errors=Off` và theo dõi file log lỗi 500.
+- **`[B26]` Thiếu `.env` kết nối bằng user nào:** `Database.php:64-65` mặc định `root` / mật khẩu rỗng để chạy tiện ở local. *Nối tiếp:* Production phải fail-closed (kiểm tra đủ biến môi trường lúc khởi động, thiếu thì dừng ngay thay vì fallback `root`).
+
+#### Pháp lý & Đạo đức (`B27–B29`)
+- **`[B27]` Email cá nhân thật trong `tests/test_phase3_suite.php:44`:** Thừa nhận sơ suất trong dữ liệu test mẫu, cần đổi sang email giả (`user1@example.com`). *Nối tiếp:* Để xóa hẳn khỏi lịch sử Git đã push công khai phải viết lại lịch sử bằng `git filter-repo` (rồi force push và clone lại) nhằm tuân thủ bảo vệ dữ liệu cá nhân (Nghị định 13/2023/NĐ-CP).
+- **`[B28]` Lưu `shared_email` người chưa đăng ký:** Chỉ lưu nhằm định danh lời mời từ chủ lịch. *Nối tiếp:* Chủ lịch bấm Thu hồi (`api-share-revoke`) sẽ xóa bản ghi khỏi `shares`; hướng cải tiến là đặt link tự hủy/từ chối ngay trong email mời.
+- **`[B29]` Admin có xem được nội dung riêng tư trong lịch user không:** **Không.** `AdminController.php:99-106` chỉ đếm tổng số (`COUNT(*)`), không truy vấn tiêu đề hay mô tả sự kiện/công việc của user. *Nối tiếp:* Cần bổ sung bảng `admin_audit_logs` ghi vết mọi hành động quản trị.
+
+#### Hiểu code (`B30`)
+- **`[B30]` `Auth::syncSessionUser()`:** Được gọi tại `index.php:119` trên mỗi request đã đăng nhập, tốn thêm `1` câu `SELECT ... WHERE id = :id LIMIT 1` theo khóa chính (rất nhanh). *Nối tiếp:* Nếu bỏ đi, tài khoản bị Admin khóa hoặc hạ quyền vẫn giữ quyền cũ trong `$_SESSION` cho đến khi hết phiên/tự đăng xuất.
+
+---
+
+### 10.3. Gợi ý trả lời 8 câu kiểm tra hiểu code trực tiếp (`C1–C8`)
+
+1. **`[C1]` `Event.php:98-119` (`$skip = floor($diff / $step)`):** Tính số chu kỳ cần nhảy thẳng từ ngày gốc `origStartTs` đến sát khung hiển thị `windowStartTs`. Nếu bỏ dòng này và có sự kiện lặp hằng ngày từ năm 2015 xem năm 2026, vòng `while` phải chạy vô ích hơn **4.000 vòng** cho 1 sự kiện thay vì vài chục vòng.
+2. **`[C2]` `Event.php:150-158` (`$diffMonths - 1`):** Lùi lại `1` tháng trước tháng bắt đầu của khung xem để bắt được sự kiện lặp hằng tháng bắt đầu cuối tháng trước nhưng kéo dài vắt sang đầu tháng này (ví dụ `30/11 → 02/12` khi xem tháng 12). Với sự kiện kéo dài 3 ngày là **đủ** (vì lùi hẳn 28–31 ngày), chỉ thiếu nếu sự kiện kéo dài hơn 1 tháng.
+3. **`[C3]` `EventController.php:212-217` (`explode('_recur_', $rawId)[0]`):** Tách ID số của sự kiện cha trước chuỗi `_recur_YYYYMMDD`. Nếu gửi `"abc"`, `(int)"abc"` ra `0` → rơi vào `if ($id <= 0)` trả `{"success": false, "message": "ID không hợp lệ."}`. *(Nói trung thực: `apiDetail()` ở dòng 215 hiện chưa đặt `http_response_code(422)` nên status vẫn là `200`, còn `updateTimeForUser()` và `deleteForUser()` đã trả đúng `422`.)*
+4. **`[C4]` `Share.php:169-185` (regex `^pc_[a-f0-9]{32}$`):** Bỏ regex vẫn **không bị SQL Injection** vì dòng 185 đã dùng PDO Prepared Statement. Regex đóng vai trò *defense-in-depth*: loại sớm input rác/sai tiền tố ngay ở PHP để không tốn 1 truy vấn xuống MySQL và tách biệt token công khai `pc_` khỏi token cộng tác `sc_`.
+5. **`[C5]` `Notification.php:192-230` (`INSERT ... WHERE NOT EXISTS`):** Kiểm tra trong ngày chưa có thông báo trùng `(user_id, reference_type, reference_id)` rồi mới chèn trong 1 lệnh SQL. Nếu đổi sang `INSERT IGNORE` thì bảng `notifications` **bắt buộc phải có `UNIQUE KEY`** trên bộ cột chống trùng (kèm ngày). Ở mức cô lập `REPEATABLE READ` của InnoDB, thiếu `UNIQUE KEY` thì 2 giao dịch song song vẫn có thể cùng chèn trùng.
+6. **`[C6]` `Database.php:73-81` (`ATTR_EMULATE_PREPARES => false`):** Ép PDO dùng Prepared Statement thật ở MySQL server thay vì PHP tự ghép chuỗi giả lập (an toàn SQLi cao nhất và giữ đúng kiểu dữ liệu). Với `LIMIT :lim`, khi đặt `false` bắt buộc bind kiểu số nguyên (`bindValue(':lim', $limit, PDO::PARAM_INT)` như ở `Event.php:475,521`), nếu chỉ truyền mảng `execute(['lim' => 10])` MySQL sẽ báo lỗi cú pháp vì hiểu là chuỗi `'10'`.
+7. **`[C7]` `Mailer.php:102-156` (`STARTTLS` & `verify_peer`) *(Điểm cộng từ code thật!)*:** Nếu `stream_socket_enable_crypto()` thất bại mà chạy tiếp `AUTH LOGIN` thì mật khẩu SMTP sẽ bị gửi đi dạng chữ thường (Base64 dễ giải mã). Thực tế `Mailer.php:152-154` **đã fail-closed**: nếu `!$cryptoOk` thì ném ngay `RuntimeException` để đóng socket, tuyệt đối không chạy `AUTH`. Còn `verify_peer => true` (cùng `verify_peer_name => true`, `allow_self_signed => false` tại `:108-110`) buộc xác thực chứng chỉ TLS của máy chủ SMTP để chống tấn công trung gian (**MITM**).
+8. **`[C8]` `AdminController.php:333-357` (`Auth::requireAdmin(true)`):** Đây là chốt chặn tập trung cho toàn bộ 6 API quản trị; nếu bỏ dòng `333`, bất kỳ user thường nào đã đăng nhập và có CSRF token của chính mình đều có thể gọi API tự nâng quyền lên Admin, khóa/xóa người khác hoặc xóa danh mục hệ thống. Test chứng minh: `tests/test_admin_rbac.php:172` (ca `10` → HTTP `403`) và `:280` (ca `23` → HTTP `403`).

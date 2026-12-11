@@ -17,11 +17,6 @@ $jsAppVer = @file_exists('public/assets/js/app.js') ? filemtime('public/assets/j
 ?>
 <script src="public/assets/js/toast.js?v=<?= $jsToastVer ?>"></script>
 <script src="public/assets/js/app.js?v=<?= $jsAppVer ?>"></script>
-<?php if (Auth::isAdmin()):
-    $jsAdminVer = @file_exists('public/assets/js/admin.js') ? filemtime('public/assets/js/admin.js') : time();
-?>
-<script src="public/assets/js/admin.js?v=<?= $jsAdminVer ?>"></script>
-<?php endif; ?>
 <?php
 $flashToast = Auth::getFlash('toast');
 $flashSuccess = Auth::getFlash('success');

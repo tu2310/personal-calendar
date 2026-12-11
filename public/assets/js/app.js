@@ -2433,10 +2433,7 @@ function initSharePage() {
         sharedUsersEmpty?.classList.add('d-none');
 
         const existing = sharedUsersList.querySelector(`.share-user-row[data-share-id="${record.id}"]`);
-        const isEdit = record.role === 'edit';
-        const roleHtml = isEdit
-            ? '<span class="badge bg-primary-subtle text-primary border border-primary-subtle">Quyền chỉnh sửa</span>'
-            : '<span class="badge bg-secondary-subtle text-dark border">Chỉ xem</span>';
+        const roleHtml = '<span class="badge bg-secondary-subtle text-dark border">Chỉ xem</span>';
 
         if (existing) {
             const roleWrap = existing.querySelector('.share-role-wrap');
@@ -2475,7 +2472,7 @@ function initSharePage() {
     inviteForm?.addEventListener('submit', async (e) => {
         e.preventDefault();
         const email = document.getElementById('inviteEmail')?.value.trim() || '';
-        const role = document.getElementById('inviteRole')?.value || 'view';
+        const role = 'view';
         if (!email) {
             window.Toast?.warning('Vui lòng nhập địa chỉ email người nhận!', 'Thiếu thông tin');
             return;
@@ -2584,7 +2581,7 @@ function initSharePage() {
         if (window.Swal) {
             Swal.fire({
                 title: 'Hủy quyền chia sẻ?',
-                text: 'Người dùng này sẽ không thể xem hoặc chỉnh sửa lịch trình của bạn nữa.',
+                text: 'Người dùng này sẽ không thể xem lịch trình của bạn nữa.',
                 icon: 'warning',
                 showCancelButton: true,
                 confirmButtonColor: '#dc2626',
@@ -2601,7 +2598,7 @@ function initSharePage() {
 
     document.getElementById('btnOpenInviteModal')?.addEventListener('click', () => {
         document.getElementById('inviteEmail')?.focus();
-        window.Toast?.info('Vui lòng điền email và quyền hạn ở khung bên dưới để gửi lời mời.');
+        window.Toast?.info('Vui lòng điền email ở khung bên dưới để gửi lời mời chỉ xem.');
     });
 
     // Quản lý đường dẫn chia sẻ từng sự kiện & theo ngày trên trang Chia sẻ lịch
@@ -3571,7 +3568,7 @@ function initEventModalController() {
 
         const btnDetailShareEvent = document.getElementById('btnDetailShareEvent');
         if (btnDetailShareEvent) {
-            btnDetailShareEvent.style.display = getActiveShareToken() ? 'none' : 'inline-flex';
+            btnDetailShareEvent.style.display = 'inline-flex';
         }
         if (btnDetailDelete) btnDetailDelete.style.display = 'inline-block';
         detailModal?.show();
@@ -3664,20 +3661,11 @@ function initEventModalController() {
         });
     }
 
-    function getActiveShareToken() {
-        return document.getElementById('calendar')?.dataset.shareToken
-            || document.getElementById('sharedCalendarToken')?.value
-            || '';
-    }
-
     function deleteEventApi(id) {
         const csrfToken = getCsrfToken();
-        const shareToken = getActiveShareToken();
-        const deleteUrl = shareToken ? 'index.php?page=api-shared-event-delete' : 'index.php?page=api-event-delete';
         const body = { id: id, csrf_token: csrfToken };
-        if (shareToken) body.share_token = shareToken;
 
-        fetch(deleteUrl, {
+        fetch('index.php?page=api-event-delete', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(body)
@@ -3738,8 +3726,6 @@ function initEventModalController() {
         const targetOccDate = props.occurrence_date || (props.raw_start ? String(props.raw_start).replace(' ', 'T').slice(0, 10) : getTodayYmd());
         const nextStatus = (props.status === 'completed') ? 'pending' : 'completed';
         const csrfToken = getCsrfToken();
-        const shareToken = getActiveShareToken();
-        const saveUrl = shareToken ? 'index.php?page=api-shared-event-save' : 'index.php?page=api-event-save';
         const origHtml = btnDetailToggleStatus.innerHTML;
 
         btnDetailToggleStatus.disabled = true;
@@ -3752,9 +3738,8 @@ function initEventModalController() {
             csrf_token: csrfToken,
             _partial: 'status'
         });
-        if (shareToken) params.set('share_token', shareToken);
 
-        fetch(saveUrl, {
+        fetch('index.php?page=api-event-save', {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/x-www-form-urlencoded',
@@ -3916,18 +3901,12 @@ function initEventModalController() {
             description: document.getElementById('eventDescription')?.value.trim() || ''
         };
 
-        const shareToken = getActiveShareToken();
-        if (shareToken) {
-            payload.share_token = shareToken;
-        }
-        const saveUrl = shareToken ? 'index.php?page=api-shared-event-save' : 'index.php?page=api-event-save';
-
         const submitBtn = document.getElementById('btnSaveEvent');
         const origBtnHtml = submitBtn.innerHTML;
         submitBtn.disabled = true;
         submitBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Đang lưu...';
 
-        fetch(saveUrl, {
+        fetch('index.php?page=api-event-save', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(payload)
@@ -3971,7 +3950,6 @@ function initFullCalendar() {
     if (!calendarEl || !window.FullCalendar) return;
 
     const csrfToken = getCsrfToken();
-    const shareToken = calendarEl.dataset.shareToken || document.getElementById('sharedCalendarToken')?.value || '';
 
     const formatToSqlDateTime = (date) => {
         const d = new Date(date);
@@ -4029,7 +4007,6 @@ function initFullCalendar() {
             return String(arg.date.getDate());
         },
         dayCellDidMount: function(arg) {
-            if (shareToken) return;
             const topEl = arg.el.querySelector('.fc-daygrid-day-top');
             if (!topEl || topEl.querySelector('.fc-day-share-btn')) return;
 
@@ -4056,10 +4033,7 @@ function initFullCalendar() {
         },
         events: function(fetchInfo, successCallback, failureCallback) {
             const url = new URL('index.php', window.location.href);
-            url.searchParams.set('page', shareToken ? 'api-shared-events' : 'api-events');
-            if (shareToken) {
-                url.searchParams.set('token', shareToken);
-            }
+            url.searchParams.set('page', 'api-events');
             url.searchParams.set('start', fetchInfo.startStr);
             url.searchParams.set('end', fetchInfo.endStr);
             if (selectedCategoryId) {
@@ -4252,16 +4226,14 @@ function initFullCalendar() {
         }
 
         const targetId = event.extendedProps?.parent_id || event.id;
-        const timeUrl = shareToken ? 'index.php?page=api-shared-event-time' : 'index.php?page=api-event-time';
         const timeBody = {
             id: targetId,
             start_time: start,
             end_time: end,
             csrf_token: csrfToken
         };
-        if (shareToken) timeBody.share_token = shareToken;
 
-        fetch(timeUrl, {
+        fetch('index.php?page=api-event-time', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(timeBody)

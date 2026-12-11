@@ -68,9 +68,6 @@ $initial = mb_strtoupper(mb_substr($currentUserName, 0, 1, 'UTF-8'));
             <div style="min-width:0;">
                 <strong>
                     <?= htmlspecialchars($currentUserName) ?>
-                    <?php if (Auth::isAdmin()): ?>
-                        <span class="admin-badge-mini">Admin</span>
-                    <?php endif; ?>
                 </strong>
                 <small><span class="online-dot"></span>Đang hoạt động</small>
             </div>
@@ -100,14 +97,6 @@ $initial = mb_strtoupper(mb_substr($currentUserName, 0, 1, 'UTF-8'));
             <a class="nav-link <?= $page === 'trash' ? 'active' : '' ?>" href="index.php?page=trash"><i class="fa-solid fa-trash-can"></i><span>Thùng rác</span></a>
             <a class="nav-link <?= $page === 'settings' ? 'active' : '' ?>" href="index.php?page=settings"><i class="fa-solid fa-gear"></i><span>Cài đặt</span></a>
         </nav>
-        <?php if (Auth::isAdmin()): ?>
-        <div class="nav-caption extra-caption">Quản trị viên</div>
-        <nav class="side-nav">
-            <a class="nav-link <?= $page === 'admin-users' ? 'active' : '' ?>" href="index.php?page=admin-users"><i class="fa-solid fa-users-gear"></i><span>Quản lý người dùng</span></a>
-            <a class="nav-link <?= $page === 'admin-overview' ? 'active' : '' ?>" href="index.php?page=admin-overview"><i class="fa-solid fa-chart-column"></i><span>Thống kê hệ thống</span></a>
-            <a class="nav-link <?= $page === 'admin-categories' ? 'active' : '' ?>" href="index.php?page=admin-categories"><i class="fa-solid fa-layer-group"></i><span>Danh mục hệ thống</span></a>
-        </nav>
-        <?php endif; ?>
         <div class="sidebar-bottom">
             <a class="nav-link logout-link" href="index.php?page=logout" id="sidebarLogout"><i class="fa-solid fa-arrow-right-from-bracket"></i><span>Đăng xuất</span></a>
         </div>

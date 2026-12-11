@@ -7,7 +7,7 @@ require_once __DIR__ . '/../Models/Category.php';
 require_once __DIR__ . '/EventController.php';
 
 /**
- * Điều khiển trang quản lý chia sẻ lịch, trang lịch công khai và cộng tác viên theo quyền (view / edit).
+ * Điều khiển trang quản lý chia sẻ lịch, trang lịch công khai và cộng tác viên ở chế độ chỉ xem (read-only).
  */
 class ShareController
 {
@@ -44,7 +44,7 @@ class ShareController
     }
 
     /**
-     * Xây dựng đường dẫn truy cập riêng cho cộng tác viên (tôn trọng quyền view / edit trong bảng `shares`).
+     * Xây dựng đường dẫn truy cập riêng cho cộng tác viên (chỉ xem / read-only trong bảng `shares`).
      */
     public static function buildCollaboratorUrl(string $token): string
     {
@@ -202,7 +202,7 @@ class ShareController
         $userId = Auth::id();
         $currentUser = Auth::user();
         $email = is_string($input['email'] ?? null) ? strtolower(trim($input['email'])) : '';
-        $role = is_string($input['role'] ?? null) ? trim($input['role']) : 'view';
+        $role = 'view';
 
         if ($email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
             http_response_code(422);
@@ -213,12 +213,6 @@ class ShareController
         if (!empty($currentUser['email']) && strtolower(trim((string)$currentUser['email'])) === $email) {
             http_response_code(422);
             echo json_encode(['success' => false, 'message' => 'Bạn không thể chia sẻ lịch cho chính email của mình.'], JSON_UNESCAPED_UNICODE);
-            exit;
-        }
-
-        if (!in_array($role, ['view', 'edit'], true)) {
-            http_response_code(422);
-            echo json_encode(['success' => false, 'message' => 'Quyền hạn chia sẻ không hợp lệ.'], JSON_UNESCAPED_UNICODE);
             exit;
         }
 
@@ -236,9 +230,7 @@ class ShareController
 
         if ($smtpConfigured) {
             $ownerName = trim((string)($currentUser['name'] ?? 'Người dùng Personal Calendar'));
-            $roleLabel = ($role === 'edit')
-                ? 'Được chỉnh sửa lịch trình (Thêm, sửa, xóa sự kiện)'
-                : 'Chỉ xem lịch trình (View only)';
+            $roleLabel = 'Chỉ xem lịch trình (View only)';
 
             $subject = ($result['action'] === 'updated')
                 ? "[Personal Calendar] Cập nhật quyền chia sẻ lịch từ {$ownerName}"
@@ -247,7 +239,7 @@ class ShareController
             $safeOwner = htmlspecialchars($ownerName, ENT_QUOTES, 'UTF-8');
             $safeRole = htmlspecialchars($roleLabel, ENT_QUOTES, 'UTF-8');
             $safeUrl = htmlspecialchars($collabUrl, ENT_QUOTES, 'UTF-8');
-            $btnText = ($role === 'edit') ? 'Mở & chỉnh sửa lịch trình' : 'Xem lịch trình được chia sẻ';
+            $btnText = 'Xem lịch trình được chia sẻ';
 
             $linkSectionHtml = $collabUrl !== ''
                 ? "<p style=\"margin:20px 0;\"><a href=\"{$safeUrl}\" style=\"display:inline-block;background:#c2410c;color:#ffffff;text-decoration:none;padding:11px 20px;border-radius:8px;font-weight:600;\">{$btnText}</a></p><p style=\"font-size:12px;color:#71717a;word-break:break-all;\">Hoặc mở liên kết riêng của bạn: <a href=\"{$safeUrl}\" style=\"color:#c2410c;\">{$safeUrl}</a></p>"
@@ -385,7 +377,7 @@ class ShareController
     }
 
     /**
-     * Trang xem/chỉnh sửa lịch dành riêng cho cộng tác viên theo `sc_` token trong bảng `shares`.
+     * Trang xem lịch chỉ đọc (read-only) dành riêng cho cộng tác viên theo `sc_` token trong bảng `shares`.
      */
     public function showSharedCalendar(): void
     {
@@ -401,7 +393,7 @@ class ShareController
             $categories = [];
             $csrfToken = '';
         } else {
-            $canEdit = ($collab['role'] === 'edit');
+            $canEdit = false;
             $collaboratorEmail = $collab['shared_email'];
             $isCollaborator = true;
             $shareInfo = [
@@ -411,8 +403,8 @@ class ShareController
                 'owner_avatar' => $collab['owner_avatar'],
                 'show_details' => true,
             ];
-            $categories = $canEdit ? $this->categoryModel->getAll((int)$collab['owner_id']) : [];
-            $csrfToken = Auth::csrfToken();
+            $categories = [];
+            $csrfToken = '';
         }
 
         require __DIR__ . '/../Views/pages/public_calendar.php';
@@ -526,76 +518,32 @@ class ShareController
     }
 
     /**
-     * Xác thực yêu cầu ghi của cộng tác viên: POST + CSRF + token hợp lệ + role === 'edit'.
+     * Chặn cứng mọi thao tác ghi trên lịch chia sẻ (chỉ hỗ trợ chế độ xem read-only).
      */
-    private function requireCollaboratorEditor(): array
+    private function requireCollaboratorEditor(): void
     {
         header('Content-Type: application/json; charset=utf-8');
-
-        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-            http_response_code(405);
-            echo json_encode(['success' => false, 'message' => 'Phương thức không được hỗ trợ.'], JSON_UNESCAPED_UNICODE);
-            exit;
-        }
-
-        $input = $this->readInput();
-        if (!Auth::verifyCsrf($this->extractCsrf($input))) {
-            http_response_code(403);
-            echo json_encode(['success' => false, 'message' => 'Mã xác thực CSRF không hợp lệ hoặc phiên đã hết hạn.'], JSON_UNESCAPED_UNICODE);
-            exit;
-        }
-
-        $token = is_string($input['share_token'] ?? null)
-            ? trim($input['share_token'])
-            : (is_string($_GET['token'] ?? null) ? trim($_GET['token']) : '');
-
-        $collab = $this->shareModel->findCollaboratorByToken($token);
-        if (!$collab) {
-            http_response_code(404);
-            echo json_encode(['success' => false, 'message' => 'Liên kết cộng tác viên không hợp lệ hoặc đã bị hủy.'], JSON_UNESCAPED_UNICODE);
-            exit;
-        }
-
-        if ($collab['role'] !== 'edit') {
-            http_response_code(403);
-            echo json_encode(['success' => false, 'message' => 'Bạn chỉ có quyền xem lịch trình này, không được phép chỉnh sửa.'], JSON_UNESCAPED_UNICODE);
-            exit;
-        }
-
-        return ['collab' => $collab, 'input' => $input];
+        http_response_code(403);
+        echo json_encode([
+            'success' => false,
+            'message' => 'Lịch chia sẻ chỉ hỗ trợ chế độ xem (read-only).',
+        ], JSON_UNESCAPED_UNICODE);
+        exit;
     }
 
     public function apiSharedEventSave(): void
     {
-        $ctx = $this->requireCollaboratorEditor();
-        $res = (new EventController())->saveForUser((int)$ctx['collab']['owner_id'], $ctx['input']);
-        if (!empty($res['code']) && (int)$res['code'] !== 200) {
-            http_response_code((int)$res['code']);
-        }
-        echo json_encode($res['data'], JSON_UNESCAPED_UNICODE);
-        exit;
+        $this->requireCollaboratorEditor();
     }
 
     public function apiSharedEventTime(): void
     {
-        $ctx = $this->requireCollaboratorEditor();
-        $res = (new EventController())->updateTimeForUser((int)$ctx['collab']['owner_id'], $ctx['input']);
-        if (!empty($res['code']) && (int)$res['code'] !== 200) {
-            http_response_code((int)$res['code']);
-        }
-        echo json_encode($res['data'], JSON_UNESCAPED_UNICODE);
-        exit;
+        $this->requireCollaboratorEditor();
     }
 
     public function apiSharedEventDelete(): void
     {
-        $ctx = $this->requireCollaboratorEditor();
-        $res = (new EventController())->deleteForUser((int)$ctx['collab']['owner_id'], $ctx['input']);
-        if (!empty($res['code']) && (int)$res['code'] !== 200) {
-            http_response_code((int)$res['code']);
-        }
-        echo json_encode($res['data'], JSON_UNESCAPED_UNICODE);
-        exit;
+        $this->requireCollaboratorEditor();
     }
 
     /**

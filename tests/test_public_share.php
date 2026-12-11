@@ -92,16 +92,16 @@ assertTest("5.1 Thêm cộng tác viên qua email vào bảng shares (ID: $colla
 
 $updRes = $shareModel->addOrUpdateCollaborator($user1Id, $testEmail, 'edit');
 $collabToken = (string)($updRes['record']['access_token'] ?? '');
-assertTest("5.2 Cập nhật quyền cộng tác viên trùng email sang 'edit' và giữ access_token sc_",
+assertTest("5.2 Cập nhật cộng tác viên trùng email (truyền 'edit') vẫn bị ép cứng sang 'view' và giữ access_token sc_",
     $updRes['action'] === 'updated'
     && (int)$updRes['record']['id'] === $collabId
-    && $updRes['record']['role'] === 'edit'
+    && $updRes['record']['role'] === 'view'
     && preg_match('/^sc_[a-f0-9]{32}$/', $collabToken) === 1
     && $collabToken === (string)($addRes['record']['access_token'] ?? ''));
 
 $byToken = $shareModel->findCollaboratorByToken($collabToken);
-assertTest("5.2b Tra cứu cộng tác viên theo token trả về đúng owner_id và role='edit'",
-    $byToken !== null && (int)$byToken['owner_id'] === $user1Id && $byToken['role'] === 'edit');
+assertTest("5.2b Tra cứu cộng tác viên theo token trả về đúng owner_id và ép cứng role='view' (read-only)",
+    $byToken !== null && (int)$byToken['owner_id'] === $user1Id && $byToken['role'] === 'view');
 
 // IDOR check: User 2 không được đọc hoặc thu hồi cộng tác viên của User 1
 assertTest("5.3 IDOR: User 2 KHÔNG THỂ đọc bản ghi chia sẻ của User 1",

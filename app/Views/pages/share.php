@@ -106,11 +106,15 @@ $smtpHost = (string)($data['smtpHost'] ?? '');
                     </div>
                 </div>
                 <div class="mb-3">
-                    <label for="inviteRole" class="form-label fw-bold">Quyền hạn truy cập</label>
-                    <select class="form-select" id="inviteRole">
-                        <option value="view" selected>Chỉ xem (View only)</option>
-                        <option value="edit">Được chỉnh sửa lịch trình (Can edit)</option>
-                    </select>
+                    <span class="form-label fw-bold d-block">Quyền hạn truy cập</span>
+                    <input type="hidden" id="inviteRole" value="view">
+                    <div class="d-flex align-items-center justify-content-between gap-2 px-3 py-2 rounded border" style="background: var(--surface-2);">
+                        <span class="d-inline-flex align-items-center gap-2" style="font-size: 13px; color: var(--text);">
+                            <i class="fa-solid fa-eye text-muted"></i>
+                            <span>Chỉ xem (Read-only)</span>
+                        </span>
+                        <span class="badge bg-secondary-subtle text-dark border">Cố định</span>
+                    </div>
                 </div>
                 <button type="submit" class="btn btn-primary-soft" id="btnSendInvite">
                     <i class="fa-solid fa-paper-plane me-2"></i><?= $smtpConfigured ? 'Lưu & gửi email mời' : 'Lưu lời mời chia sẻ' ?>
@@ -148,7 +152,6 @@ $smtpHost = (string)($data['smtpHost'] ?? '');
                     ];
                     foreach ($shares as $idx => $share):
                         $firstLetter = strtoupper(substr((string)$share['shared_email'], 0, 1));
-                        $isEdit = ($share['role'] === 'edit');
                         $colorPair = $avatarColors[$idx % count($avatarColors)];
                     ?>
                     <div class="d-flex align-items-center justify-content-between p-3 rounded border share-user-row" style="background: var(--surface-2);" data-share-id="<?= (int)$share['id'] ?>">
@@ -157,11 +160,7 @@ $smtpHost = (string)($data['smtpHost'] ?? '');
                             <div>
                                 <strong class="d-block" style="font-size: 12px;"><?= htmlspecialchars((string)$share['shared_email']) ?></strong>
                                 <small class="text-muted share-role-wrap">
-                                    <?php if ($isEdit): ?>
-                                        <span class="badge bg-primary-subtle text-primary border border-primary-subtle">Quyền chỉnh sửa</span>
-                                    <?php else: ?>
-                                        <span class="badge bg-secondary-subtle text-dark border">Chỉ xem</span>
-                                    <?php endif; ?>
+                                    <span class="badge bg-secondary-subtle text-dark border">Chỉ xem</span>
                                 </small>
                             </div>
                         </div>

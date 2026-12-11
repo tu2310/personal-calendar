@@ -1,19 +1,14 @@
 <?php
 $isValid = !empty($shareInfo);
 $isCollaborator = !empty($isCollaborator);
-$canEdit = $isValid && $isCollaborator && !empty($canEdit);
 $ownerName = $isValid ? (string)$shareInfo['owner_name'] : 'Personal Calendar';
 $ownerInitial = mb_strtoupper(mb_substr($ownerName, 0, 1, 'UTF-8'));
 $showDetails = $isValid && !empty($shareInfo['show_details']);
 $tokenParam = $isValid ? (string)$shareInfo['token'] : '';
 $collaboratorEmail = (string)($collaboratorEmail ?? '');
-$categories = $categories ?? [];
-$csrfToken = (string)($csrfToken ?? '');
 
 $cssToastVer = @file_exists('public/assets/css/toast.css') ? filemtime('public/assets/css/toast.css') : time();
 $cssStyleVer = @file_exists('public/assets/css/style.css') ? filemtime('public/assets/css/style.css') : time();
-$jsToastVer = @file_exists('public/assets/js/toast.js') ? filemtime('public/assets/js/toast.js') : time();
-$jsAppVer = @file_exists('public/assets/js/app.js') ? filemtime('public/assets/js/app.js') : time();
 ?>
 <!DOCTYPE html>
 <html lang="vi">
@@ -21,9 +16,6 @@ $jsAppVer = @file_exists('public/assets/js/app.js') ? filemtime('public/assets/j
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="robots" content="noindex, nofollow">
-    <?php if ($canEdit && $csrfToken !== ''): ?>
-        <meta name="csrf-token" content="<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8') ?>">
-    <?php endif; ?>
     <title><?= $isValid ? ('Lịch của ' . htmlspecialchars($ownerName)) : 'Liên kết không hợp lệ' ?> | Personal Calendar</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" rel="stylesheet">
@@ -50,19 +42,10 @@ $jsAppVer = @file_exists('public/assets/js/app.js') ? filemtime('public/assets/j
             <span>Personal <b>Calendar</b></span>
         </a>
         <div class="d-flex align-items-center gap-2 flex-wrap justify-content-end">
-            <?php if ($canEdit): ?>
-                <span class="public-readonly-badge" style="background: rgba(194, 65, 12, 0.12); color: #c2410c; border-color: rgba(194, 65, 12, 0.3);">
-                    <i class="fa-solid fa-pen-to-square"></i><span>Quyền chỉnh sửa (Can edit)</span>
-                </span>
-                <button type="button" class="btn btn-primary-soft btn-sm" id="btnOpenAddModal">
-                    <i class="fa-solid fa-plus me-1"></i><span>Thêm lịch mới</span>
-                </button>
-            <?php else: ?>
-                <span class="public-readonly-badge">
-                    <i class="fa-solid fa-eye"></i><span><?= $isCollaborator ? 'Chỉ xem (Cộng tác viên)' : 'Chỉ xem (Read-only)' ?></span>
-                </span>
-            <?php endif; ?>
-            <button type="button" class="icon-btn theme-toggle" id="<?= $canEdit ? 'themeToggle' : 'publicThemeToggle' ?>" title="Đổi giao diện Sáng / Tối">
+            <span class="public-readonly-badge">
+                <i class="fa-solid fa-eye"></i><span><?= $isCollaborator ? 'Chỉ xem (Cộng tác viên)' : 'Chỉ xem (Read-only)' ?></span>
+            </span>
+            <button type="button" class="icon-btn theme-toggle" id="publicThemeToggle" title="Đổi giao diện Sáng / Tối">
                 <i class="fa-regular fa-moon"></i>
             </button>
             <a href="index.php?page=login" class="btn btn-sm btn-light">
@@ -100,71 +83,48 @@ $jsAppVer = @file_exists('public/assets/js/app.js') ? filemtime('public/assets/j
                         <i class="fa-solid fa-globe me-1"></i>Múi giờ: Asia/Ho_Chi_Minh (+07:00)
                     </span>
                     <span class="select-chip">
-                        <i class="fa-solid <?= $canEdit ? 'fa-pen-to-square' : ($showDetails ? 'fa-unlock' : 'fa-user-shield') ?> me-1"></i>
-                        <?= $canEdit ? 'Được phép thêm, sửa, xóa lịch trình' : ($showDetails ? 'Hiển thị chi tiết sự kiện' : 'Chế độ bảo mật (Chỉ báo Bận)') ?>
+                        <i class="fa-solid <?= $showDetails ? 'fa-unlock' : 'fa-user-shield' ?> me-1"></i>
+                        <?= $showDetails ? 'Hiển thị chi tiết sự kiện' : 'Chế độ bảo mật (Chỉ báo Bận)' ?>
                     </span>
                 </div>
             </section>
 
-            <?php if ($canEdit): ?>
-                <input type="hidden" id="sharedCalendarToken" value="<?= htmlspecialchars($tokenParam, ENT_QUOTES, 'UTF-8') ?>">
-                <?php
-                $data = [
-                    'categories'      => $categories,
-                    'csrf_token'      => $csrfToken,
-                    'is_collaborator' => true,
-                ];
-                require __DIR__ . '/../partials/calendar_toolbar.php';
-                ?>
-                <div class="calendar-wrapper has-custom-toolbar">
-                    <div id="calendar" data-initial-view="dayGridMonth" data-share-token="<?= htmlspecialchars($tokenParam, ENT_QUOTES, 'UTF-8') ?>"></div>
-                </div>
-            <?php else: ?>
-                <div class="calendar-toolbar-card mb-3">
-                    <div class="toolbar-controls-bar">
-                        <div class="controls-left">
-                            <button type="button" class="cal-nav-btn" id="pubBtnPrev" title="Thời gian trước"><i class="fa-solid fa-chevron-left"></i></button>
-                            <button type="button" class="cal-nav-btn" id="pubBtnNext" title="Thời gian tiếp theo"><i class="fa-solid fa-chevron-right"></i></button>
-                            <button type="button" class="cal-today-btn" id="pubBtnToday">
-                                <span class="today-icon"><i class="fa-solid fa-calendar-day"></i></span>
-                                <span>Hôm Nay</span>
-                            </button>
+            <div class="calendar-toolbar-card mb-3">
+                <div class="toolbar-controls-bar">
+                    <div class="controls-left">
+                        <button type="button" class="cal-nav-btn" id="pubBtnPrev" title="Thời gian trước"><i class="fa-solid fa-chevron-left"></i></button>
+                        <button type="button" class="cal-nav-btn" id="pubBtnNext" title="Thời gian tiếp theo"><i class="fa-solid fa-chevron-right"></i></button>
+                        <button type="button" class="cal-today-btn" id="pubBtnToday">
+                            <span class="today-icon"><i class="fa-solid fa-calendar-day"></i></span>
+                            <span>Hôm Nay</span>
+                        </button>
+                    </div>
+                    <div class="controls-center">
+                        <span class="title-divider-line"></span>
+                        <div class="calendar-title-badge">
+                            <span class="cal-center-icon"><i class="fa-solid fa-calendar-days"></i></span>
+                            <span id="pubCalendarTitleText"></span>
                         </div>
-                        <div class="controls-center">
-                            <span class="title-divider-line"></span>
-                            <div class="calendar-title-badge">
-                                <span class="cal-center-icon"><i class="fa-solid fa-calendar-days"></i></span>
-                                <span id="pubCalendarTitleText"></span>
-                            </div>
-                            <span class="title-divider-line"></span>
-                        </div>
-                        <div class="controls-right">
-                            <div class="view-segmented-control" role="group" aria-label="Chế độ xem lịch chia sẻ">
-                                <button type="button" class="view-seg-btn" data-view="timeGridDay"><span>Ngày</span></button>
-                                <button type="button" class="view-seg-btn" data-view="timeGridWeek"><span>Tuần</span></button>
-                                <button type="button" class="view-seg-btn active" data-view="dayGridMonth"><span>Tháng</span></button>
-                            </div>
+                        <span class="title-divider-line"></span>
+                    </div>
+                    <div class="controls-right">
+                        <div class="view-segmented-control" role="group" aria-label="Chế độ xem lịch chia sẻ">
+                            <button type="button" class="view-seg-btn" data-view="timeGridDay"><span>Ngày</span></button>
+                            <button type="button" class="view-seg-btn" data-view="timeGridWeek"><span>Tuần</span></button>
+                            <button type="button" class="view-seg-btn active" data-view="dayGridMonth"><span>Tháng</span></button>
                         </div>
                     </div>
                 </div>
+            </div>
 
-                <div class="calendar-wrapper has-custom-toolbar">
-                    <div id="publicCalendar" data-token="<?= htmlspecialchars($tokenParam, ENT_QUOTES, 'UTF-8') ?>" data-is-collaborator="<?= $isCollaborator ? '1' : '0' ?>"></div>
-                </div>
-            <?php endif; ?>
+            <div class="calendar-wrapper has-custom-toolbar">
+                <div id="publicCalendar" data-token="<?= htmlspecialchars($tokenParam, ENT_QUOTES, 'UTF-8') ?>" data-is-collaborator="<?= $isCollaborator ? '1' : '0' ?>"></div>
+            </div>
         <?php endif; ?>
     </main>
 </div>
 
-<?php if ($isValid && $canEdit): ?>
-    <?php require_once __DIR__ . '/../partials/event_modals.php'; ?>
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
-    <script src="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.11/index.global.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/@fullcalendar/core@6.1.11/locales/vi.global.min.js"></script>
-    <script src="public/assets/js/toast.js?v=<?= $jsToastVer ?>"></script>
-    <script src="public/assets/js/app.js?v=<?= $jsAppVer ?>"></script>
-<?php elseif ($isValid): ?>
+<?php if ($isValid): ?>
 <!-- MODAL XEM CHI TIẾT SỰ KIỆN CHIA SẺ (CHỈ ĐỌC) -->
 <div class="modal fade" id="publicEventModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">

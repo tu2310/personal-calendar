@@ -102,7 +102,7 @@ class Share
     }
 
     /**
-     * Sinh token cá nhân cho từng cộng tác viên để truy cập theo quyền (view / edit).
+     * Sinh token cá nhân cho từng cộng tác viên để truy cập ở chế độ chỉ xem (read-only).
      */
     public static function generateCollaboratorToken(): string
     {
@@ -232,38 +232,47 @@ class Share
     }
 
     /**
-     * Lấy danh sách người được chia sẻ qua email của người dùng.
+     * Lấy danh sách người được chia sẻ qua email của người dùng (ép cứng chế độ chỉ xem).
      */
     public function getCollaborators(int $userId): array
     {
         $stmt = $this->db->prepare("
-            SELECT id, user_id, shared_email, role, access_token, created_at
+            SELECT id, user_id, shared_email, 'view' AS role, access_token, created_at
             FROM shares
             WHERE user_id = :user_id
             ORDER BY id DESC
         ");
         $stmt->execute(['user_id' => $userId]);
-        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        foreach ($rows as &$row) {
+            $row['role'] = 'view';
+        }
+        unset($row);
+        return $rows;
     }
 
     /**
-     * Tìm bản ghi chia sẻ cộng tác viên theo ID và chủ sở hữu (chống IDOR).
+     * Tìm bản ghi chia sẻ cộng tác viên theo ID và chủ sở hữu (chống IDOR, ép cứng chế độ chỉ xem).
      */
     public function findCollaboratorById(int $id, int $userId): ?array
     {
         $stmt = $this->db->prepare("
-            SELECT id, user_id, shared_email, role, access_token, created_at
+            SELECT id, user_id, shared_email, 'view' AS role, access_token, created_at
             FROM shares
             WHERE id = :id AND user_id = :user_id
             LIMIT 1
         ");
         $stmt->execute(['id' => $id, 'user_id' => $userId]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
-        return $row ?: null;
+        if (!$row) {
+            return null;
+        }
+        $row['role'] = 'view';
+        return $row;
     }
 
     /**
-     * Tra cứu cộng tác viên theo access_token riêng (`sc_...`) để xác định quyền view/edit.
+     * Tra cứu cộng tác viên theo access_token riêng (`sc_...`) ở chế độ chỉ xem (read-only).
      */
     public function findCollaboratorByToken(string $token): ?array
     {
@@ -290,7 +299,7 @@ class Share
             'id'           => (int)$row['id'],
             'owner_id'     => (int)$row['owner_id'],
             'shared_email' => (string)$row['shared_email'],
-            'role'         => ($row['role'] === 'edit') ? 'edit' : 'view',
+            'role'         => 'view',
             'access_token' => (string)$row['access_token'],
             'owner_name'   => (string)$row['owner_name'],
             'owner_avatar' => $row['owner_avatar'] ?? null,
@@ -298,12 +307,12 @@ class Share
     }
 
     /**
-     * Thêm mới hoặc cập nhật quyền chia sẻ theo email.
+     * Thêm mới hoặc cập nhật chia sẻ theo email (luôn ép cứng chế độ chỉ xem 'view').
      */
     public function addOrUpdateCollaborator(int $userId, string $email, string $role = 'view'): array
     {
         $cleanEmail = strtolower(trim($email));
-        $cleanRole = in_array($role, ['view', 'edit'], true) ? $role : 'view';
+        $cleanRole = 'view';
 
         $check = $this->db->prepare("
             SELECT id, access_token FROM shares

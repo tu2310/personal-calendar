@@ -70,14 +70,6 @@ class AuthController
             exit;
         }
 
-        if (($user['status'] ?? 'active') === 'banned') {
-            $msg = 'Tài khoản của bạn đã bị khóa bởi Quản trị viên.';
-            Auth::setFlash('error', $msg);
-            Auth::setFlash('toast', ['type' => 'error', 'title' => 'Tài khoản bị khóa', 'message' => $msg]);
-            header('Location: index.php?page=login');
-            exit;
-        }
-
         // Đăng nhập thành công
         Auth::login($user);
         Auth::setFlash('toast', [

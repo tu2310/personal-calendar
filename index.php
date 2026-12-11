@@ -33,7 +33,6 @@ require_once __DIR__ . '/app/Controllers/NotificationController.php';
 require_once __DIR__ . '/app/Controllers/HabitController.php';
 require_once __DIR__ . '/app/Controllers/PomodoroController.php';
 require_once __DIR__ . '/app/Controllers/ShareController.php';
-require_once __DIR__ . '/app/Controllers/AdminController.php';
 
 Auth::init();
 
@@ -69,7 +68,6 @@ if ($page === 'public-calendar') {
     exit;
 }
 if ($page === 'shared-calendar') {
-    Auth::csrfToken();
     session_write_close();
     (new ShareController())->showSharedCalendar();
     exit;
@@ -93,37 +91,17 @@ if (in_array($page, ['api-public-events', 'api-shared-events'], true)) {
     exit;
 }
 if (in_array($page, ['api-shared-event-save', 'api-shared-event-time', 'api-shared-event-delete'], true)) {
-    Auth::csrfToken();
     session_write_close();
-    try {
-        $shareCtrl = new ShareController();
-        if ($page === 'api-shared-event-save') {
-            $shareCtrl->apiSharedEventSave();
-        } elseif ($page === 'api-shared-event-time') {
-            $shareCtrl->apiSharedEventTime();
-        } else {
-            $shareCtrl->apiSharedEventDelete();
-        }
-    } catch (\Throwable $e) {
-        error_log('[Shared Edit API Error] ' . $e->getMessage());
-        if (!headers_sent()) {
-            http_response_code(500);
-            header('Content-Type: application/json; charset=utf-8');
-        }
-        echo json_encode(['success' => false, 'message' => 'Đã xảy ra lỗi máy chủ khi cập nhật lịch chia sẻ.'], JSON_UNESCAPED_UNICODE);
-    }
+    http_response_code(403);
+    header('Content-Type: application/json; charset=utf-8');
+    echo json_encode([
+        'success' => false,
+        'message' => 'Lịch chia sẻ chỉ hỗ trợ chế độ xem (read-only).'
+    ], JSON_UNESCAPED_UNICODE);
     exit;
 }
 
-// 2. Bảo vệ tất cả các trang yêu cầu đăng nhập & đồng bộ trạng thái tài khoản
-if (Auth::check() && !Auth::syncSessionUser(Database::getConnection())) {
-    if (str_starts_with($page, 'api-')) {
-        http_response_code(401);
-        header('Content-Type: application/json; charset=utf-8');
-        echo json_encode(['success' => false, 'message' => 'Tài khoản đã bị khóa hoặc không hợp lệ.'], JSON_UNESCAPED_UNICODE);
-        exit;
-    }
-}
+// 2. Bảo vệ tất cả các trang yêu cầu đăng nhập
 if (str_starts_with($page, 'api-') && !Auth::check()) {
     http_response_code(401);
     header('Content-Type: application/json; charset=utf-8');
@@ -319,32 +297,6 @@ if (str_starts_with($page, 'api-')) {
             exit;
         }
 
-        // 3.9. Quản trị viên (Admin RBAC)
-        if ($page === 'api-admin-user-role') {
-            (new AdminController())->apiUserToggleRole();
-            exit;
-        }
-        if ($page === 'api-admin-user-status') {
-            (new AdminController())->apiUserToggleStatus();
-            exit;
-        }
-        if ($page === 'api-admin-user-reset-password') {
-            (new AdminController())->apiUserResetPassword();
-            exit;
-        }
-        if ($page === 'api-admin-user-delete') {
-            (new AdminController())->apiUserDelete();
-            exit;
-        }
-        if ($page === 'api-admin-category-save') {
-            (new AdminController())->apiSystemCategorySave();
-            exit;
-        }
-        if ($page === 'api-admin-category-delete') {
-            (new AdminController())->apiSystemCategoryDelete();
-            exit;
-        }
-
         http_response_code(404);
         header('Content-Type: application/json; charset=utf-8');
         echo json_encode(['success' => false, 'message' => 'Endpoint API không tồn tại.'], JSON_UNESCAPED_UNICODE);
@@ -382,8 +334,7 @@ if ($page === 'today') {
 $allowed = [
     'dashboard', 'calendar', 'week', 'month', 'agenda',
     'tasks', 'upcoming', 'habits', 'share',
-    'trash', 'settings',
-    'admin-users', 'admin-overview', 'admin-categories'
+    'trash', 'settings'
 ];
 
 if (!in_array($page, $allowed, true)) {
@@ -414,12 +365,6 @@ if ($page === 'dashboard') {
     $data = (new ShareController())->index();
 } elseif ($page === 'pomodoro') {
     $data = (new PomodoroController())->index();
-} elseif ($page === 'admin-users') {
-    $data = (new AdminController())->usersData();
-} elseif ($page === 'admin-overview') {
-    $data = (new AdminController())->overviewData();
-} elseif ($page === 'admin-categories') {
-    $data = (new AdminController())->categoriesData();
 }
 
 $pageTitles = [
@@ -434,20 +379,12 @@ $pageTitles = [
     'share'            => 'Chia sẻ lịch',
     'pomodoro'         => 'Pomodoro',
     'trash'            => 'Thùng rác',
-    'settings'         => 'Cài đặt',
-    'admin-users'      => 'Quản lý người dùng',
-    'admin-overview'   => 'Thống kê hệ thống',
-    'admin-categories' => 'Danh mục hệ thống'
+    'settings'         => 'Cài đặt'
 ];
 
 $pageTitle = $pageTitles[$page] ?? 'Personal Calendar';
 
-$viewMap = [
-    'admin-users'      => 'admin_users',
-    'admin-overview'   => 'admin_overview',
-    'admin-categories' => 'admin_categories',
-];
-$viewFile = $viewMap[$page] ?? $page;
+$viewFile = $page;
 
 // 6. Hiển thị Layout và Trang tương ứng
 require __DIR__ . '/app/Views/layouts/header.php';
