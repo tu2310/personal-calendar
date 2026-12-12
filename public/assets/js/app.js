@@ -853,12 +853,12 @@ function initTaskCheckboxes() {
                         csrf_token: csrf
                     })
                 })
-                .then(res => {
-                    if (!res.ok) throw new Error('HTTP_' + res.status);
-                    return res.json();
+                .then(async res => {
+                    const data = await res.json().catch(() => ({}));
+                    return { ok: res.ok, data };
                 })
-                .then(data => {
-                    if (data.success) {
+                .then(({ ok, data }) => {
+                    if (ok && data.success) {
                         applyConfirmedStatusUI(data);
                         if (data.stats) updateTaskStatsUI(data.stats);
                         if (typeof window.triggerTasksFilter === 'function') {
@@ -890,12 +890,12 @@ function initTaskCheckboxes() {
                         _partial: 'status'
                     })
                 })
-                .then(res => {
-                    if (!res.ok) throw new Error('HTTP_' + res.status);
-                    return res.json();
+                .then(async res => {
+                    const data = await res.json().catch(() => ({}));
+                    return { ok: res.ok, data };
                 })
-                .then(data => {
-                    if (data.success) {
+                .then(({ ok, data }) => {
+                    if (ok && data.success) {
                         applyConfirmedStatusUI(data);
                     } else {
                         rollbackUnconfirmed(data.message || 'Không thể cập nhật trạng thái.');
@@ -1644,7 +1644,7 @@ function initTasksPage() {
 
         Swal.fire({
             title: 'Xóa công việc này?',
-            text: 'Nhiệm vụ sẽ bị xóa vĩnh viễn khỏi danh sách của bạn.',
+            text: 'Nhiệm vụ sẽ được chuyển vào Thùng rác và bạn có thể khôi phục sau.',
             icon: 'warning',
             showCancelButton: true,
             confirmButtonColor: '#e46e6e',
@@ -3468,8 +3468,10 @@ function initEventModalController() {
                 const endObj = new Date(endDate);
                 if (endTimeInput) endTimeInput.value = `${pad(endObj.getHours())}:${pad(endObj.getMinutes())}`;
             } else {
-                const endHour = pad((now.getHours() + 1) % 24);
-                if (endTimeInput) endTimeInput.value = `${endHour}:${sm}`;
+                const nextHour = (now.getHours() + 1) % 24;
+                if (endTimeInput) {
+                    endTimeInput.value = nextHour === 0 ? '23:59' : `${pad(nextHour)}:${sm}`;
+                }
             }
         }
         syncEventAllDayUI();
@@ -3747,12 +3749,12 @@ function initEventModalController() {
             },
             body: params
         })
-        .then(res => {
-            if (!res.ok) throw new Error('HTTP_' + res.status);
-            return res.json();
+        .then(async res => {
+            const data = await res.json().catch(() => ({}));
+            return { ok: res.ok, data };
         })
-        .then(data => {
-            if (!data.success) {
+        .then(({ ok, data }) => {
+            if (!ok || !data.success) {
                 btnDetailToggleStatus.innerHTML = origHtml;
                 window.Toast?.error(data.message || 'Không thể cập nhật trạng thái lịch trình.');
                 return;
@@ -3845,6 +3847,9 @@ function initEventModalController() {
     eventForm?.addEventListener('submit', function(e) {
         e.preventDefault();
 
+        const submitBtn = document.getElementById('btnSaveEvent');
+        if (submitBtn && submitBtn.disabled) return;
+
         const title = document.getElementById('eventTitle')?.value.trim() || '';
         const sDate = startDateInput?.value || getTodayYmd();
         const isMultiOpen = multiDayToggle ? multiDayToggle.checked : false;
@@ -3901,38 +3906,49 @@ function initEventModalController() {
             description: document.getElementById('eventDescription')?.value.trim() || ''
         };
 
-        const submitBtn = document.getElementById('btnSaveEvent');
-        const origBtnHtml = submitBtn.innerHTML;
-        submitBtn.disabled = true;
-        submitBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Đang lưu...';
+        const origBtnHtml = submitBtn ? submitBtn.innerHTML : '';
+        if (submitBtn) {
+            submitBtn.disabled = true;
+            submitBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Đang lưu...';
+        }
+
+        const idempotencyKey = (window.crypto && typeof window.crypto.randomUUID === 'function')
+            ? window.crypto.randomUUID()
+            : `evt-${Date.now()}-${Math.random().toString(36).slice(2, 11)}`;
 
         fetch('index.php?page=api-event-save', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: {
+                'Content-Type': 'application/json',
+                'X-CSRF-Token': csrfToken,
+                'Idempotency-Key': idempotencyKey
+            },
             body: JSON.stringify(payload)
         })
-        .then(res => res.json())
-        .then(data => {
-            submitBtn.disabled = false;
-            submitBtn.innerHTML = origBtnHtml;
-
-            if (data.success) {
-                eventModal?.hide();
-                window.refreshNotifications?.(data.unread_count);
-                window.Toast?.success(data.message || (idVal ? 'Đã cập nhật lịch trình.' : 'Đã thêm lịch trình.'));
-                if (window.appCalendar) {
-                    window.appCalendar.refetchEvents();
-                } else {
-                    setTimeout(() => window.location.reload(), 500);
-                }
-            } else {
+        .then(async res => {
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok || !data.success) {
                 window.Toast?.error(data.message || 'Không thể lưu lịch trình.');
+                return;
+            }
+
+            eventModal?.hide();
+            window.refreshNotifications?.(data.unread_count);
+            window.Toast?.success(data.message || (idVal ? 'Đã cập nhật lịch trình.' : 'Đã thêm lịch trình.'));
+            if (window.appCalendar) {
+                window.appCalendar.refetchEvents();
+            } else {
+                setTimeout(() => window.location.reload(), 500);
             }
         })
         .catch(() => {
-            submitBtn.disabled = false;
-            submitBtn.innerHTML = origBtnHtml;
             window.Toast?.error('Lỗi khi lưu lịch hoặc mất kết nối máy chủ.');
+        })
+        .finally(() => {
+            if (submitBtn) {
+                submitBtn.disabled = false;
+                submitBtn.innerHTML = origBtnHtml;
+            }
         });
     });
 

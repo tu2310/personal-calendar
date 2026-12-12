@@ -127,6 +127,7 @@ $priorityLabels = [
                     <label class="task-check-wrap" aria-label="Đánh dấu hoàn thành <?= htmlspecialchars($item['title'] ?? '') ?>">
                         <input type="checkbox"
                                class="task-check"
+                               aria-label="Đánh dấu hoàn thành <?= htmlspecialchars($item['title'] ?? '') ?>"
                                data-id="<?= $id ?>"
                                data-is-task="<?= $isTask ? '1' : '0' ?>"
                                data-occurrence-date="<?= htmlspecialchars($occDate) ?>"
@@ -209,14 +210,18 @@ $priorityLabels = [
                 </div>
 
                 <ol class="completed-today-list <?= empty($completedTodayItems) ? 'd-none' : '' ?>" id="completedTodayList">
-                    <?php foreach ($completedTodayItems as $idx => $cItem): ?>
+                    <?php foreach ($completedTodayItems as $idx => $cItem):
+                        $cOccDate = (string)($cItem['occurrence_date'] ?? date('Y-m-d'));
+                    ?>
                     <li class="completed-today-item"
                         data-id="<?= (int)$cItem['id'] ?>"
-                        data-is-task="<?= !empty($cItem['is_task']) ? '1' : '0' ?>">
+                        data-is-task="<?= !empty($cItem['is_task']) ? '1' : '0' ?>"
+                        data-occurrence-date="<?= htmlspecialchars($cOccDate) ?>">
                         <button type="button"
                                 class="completed-toggle-btn js-uncomplete-today-item"
                                 data-id="<?= (int)$cItem['id'] ?>"
                                 data-is-task="<?= !empty($cItem['is_task']) ? '1' : '0' ?>"
+                                data-occurrence-date="<?= htmlspecialchars($cOccDate) ?>"
                                 title="Bỏ đánh dấu hoàn thành"
                                 aria-label="Bỏ hoàn thành <?= htmlspecialchars($cItem['title']) ?>">
                             <i class="fa-solid fa-circle-check"></i>
