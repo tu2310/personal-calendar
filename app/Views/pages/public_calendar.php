@@ -19,7 +19,6 @@ $cssStyleVer = @file_exists('public/assets/css/style.css') ? filemtime('public/a
     <title><?= $isValid ? ('Lịch của ' . htmlspecialchars($ownerName)) : 'Liên kết không hợp lệ' ?> | Personal Calendar</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" rel="stylesheet">
-    <link href="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.11/index.global.min.css" rel="stylesheet">
     <link href="public/assets/css/toast.css?v=<?= $cssToastVer ?>" rel="stylesheet">
     <link href="public/assets/css/style.css?v=<?= $cssStyleVer ?>" rel="stylesheet">
     <script>
@@ -45,7 +44,7 @@ $cssStyleVer = @file_exists('public/assets/css/style.css') ? filemtime('public/a
             <span class="public-readonly-badge">
                 <i class="fa-solid fa-eye"></i><span><?= $isCollaborator ? 'Chỉ xem (Cộng tác viên)' : 'Chỉ xem (Read-only)' ?></span>
             </span>
-            <button type="button" class="icon-btn theme-toggle" id="publicThemeToggle" title="Đổi giao diện Sáng / Tối">
+            <button type="button" class="icon-btn theme-toggle" id="publicThemeToggle" title="Đổi giao diện Sáng / Tối" aria-label="Chuyển giao diện sáng tối">
                 <i class="fa-regular fa-moon"></i>
             </button>
             <a href="index.php?page=login" class="btn btn-sm btn-light">
@@ -92,11 +91,11 @@ $cssStyleVer = @file_exists('public/assets/css/style.css') ? filemtime('public/a
             <div class="calendar-toolbar-card mb-3">
                 <div class="toolbar-controls-bar">
                     <div class="controls-left">
-                        <button type="button" class="cal-nav-btn" id="pubBtnPrev" title="Thời gian trước"><i class="fa-solid fa-chevron-left"></i></button>
-                        <button type="button" class="cal-nav-btn" id="pubBtnNext" title="Thời gian tiếp theo"><i class="fa-solid fa-chevron-right"></i></button>
+                        <button type="button" class="cal-nav-btn" id="pubBtnPrev" title="Thời gian trước" aria-label="Trước"><i class="fa-solid fa-chevron-left"></i></button>
+                        <button type="button" class="cal-nav-btn" id="pubBtnNext" title="Thời gian tiếp theo" aria-label="Sau"><i class="fa-solid fa-chevron-right"></i></button>
                         <button type="button" class="cal-today-btn" id="pubBtnToday">
                             <span class="today-icon"><i class="fa-solid fa-calendar-day"></i></span>
-                            <span>Hôm Nay</span>
+                            <span>Hôm nay</span>
                         </button>
                     </div>
                     <div class="controls-center">

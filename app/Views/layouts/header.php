@@ -12,7 +12,6 @@ $initial = mb_strtoupper(mb_substr($currentUserName, 0, 1, 'UTF-8'));
     <title><?= htmlspecialchars($pageTitle ?? 'Personal Calendar') ?> | Personal Calendar</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" rel="stylesheet">
-    <link href="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.11/index.global.min.css" rel="stylesheet">
     <?php
     $cssToastVer = @file_exists('public/assets/css/toast.css') ? filemtime('public/assets/css/toast.css') : time();
     $cssStyleVer = @file_exists('public/assets/css/style.css') ? filemtime('public/assets/css/style.css') : time();
@@ -129,11 +128,11 @@ $initial = mb_strtoupper(mb_substr($currentUserName, 0, 1, 'UTF-8'));
                 </div>
             </div>
             <div class="topbar-actions position-relative">
-                <button class="icon-btn theme-toggle" id="themeToggle" title="Đổi giao diện"><i class="fa-regular fa-moon"></i></button>
+                <button class="icon-btn theme-toggle" id="themeToggle" title="Đổi giao diện" aria-label="Chuyển giao diện sáng tối"><i class="fa-regular fa-moon"></i></button>
                 
                 <!-- Notification Bell & Center -->
                 <div class="notification-wrapper position-relative">
-                    <button class="icon-btn notification-btn" id="topbarNotifBtn" title="Thông báo" aria-expanded="false" aria-haspopup="true">
+                    <button class="icon-btn notification-btn" id="topbarNotifBtn" title="Thông báo" aria-label="Thông báo" aria-expanded="false" aria-haspopup="true">
                         <i class="fa-regular fa-bell"></i>
                         <span class="notif-badge" id="notifBadge" style="display: none;">0</span>
                     </button>
