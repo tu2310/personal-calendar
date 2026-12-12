@@ -5,6 +5,10 @@ require_once __DIR__ . '/../Models/Notification.php';
 
 class AuthController
 {
+    private const LOGIN_RATE_WINDOW = 900;
+    private const LOGIN_RATE_ACCOUNT_LIMIT = 5;
+    private const LOGIN_RATE_IP_LIMIT = 25;
+
     private User $userModel;
 
     public function __construct()
@@ -61,8 +65,40 @@ class AuthController
             exit;
         }
 
+        $ip = $this->getClientIp();
+        $retryAfter = $this->checkLoginRateLimit($ip, $email);
+        if ($retryAfter > 0) {
+            $minutes = max(1, (int)ceil($retryAfter / 60));
+            $msg = "Bạn đã nhập sai quá nhiều lần. Vui lòng thử lại sau {$minutes} phút.";
+            $isJsonRequest = strtolower((string)($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '')) === 'xmlhttprequest'
+                || str_contains(strtolower((string)($_SERVER['HTTP_ACCEPT'] ?? '')), 'application/json');
+
+            http_response_code(429);
+            header('Retry-After: ' . $retryAfter);
+            Auth::getFlash('old_email');
+
+            if ($isJsonRequest) {
+                header('Content-Type: application/json; charset=utf-8');
+                echo json_encode([
+                    'success' => false,
+                    'message' => $msg,
+                    'retry_after' => $retryAfter,
+                ], JSON_UNESCAPED_UNICODE);
+                exit;
+            }
+
+            $error = $msg;
+            $success = null;
+            $oldEmail = $email;
+            $csrfToken = Auth::csrfToken();
+            $pageTitle = 'Đăng nhập';
+            require __DIR__ . '/../Views/auth/login.php';
+            exit;
+        }
+
         $user = $this->userModel->findByEmail($email);
         if (!$user || !password_verify($password, $user['password'])) {
+            $this->recordLoginFailure($ip, $email);
             $msg = 'Email hoặc mật khẩu không chính xác.';
             Auth::setFlash('error', $msg);
             Auth::setFlash('toast', ['type' => 'error', 'title' => 'Đăng nhập thất bại', 'message' => $msg]);
@@ -70,7 +106,16 @@ class AuthController
             exit;
         }
 
+        if (($user['status'] ?? 'active') === 'banned') {
+            $msg = 'Tài khoản của bạn đã bị khóa. Vui lòng liên hệ quản trị viên.';
+            Auth::setFlash('error', $msg);
+            Auth::setFlash('toast', ['type' => 'error', 'title' => 'Tài khoản bị khóa', 'message' => $msg]);
+            header('Location: index.php?page=login');
+            exit;
+        }
+
         // Đăng nhập thành công
+        $this->clearLoginRateLimit($ip, $email);
         Auth::login($user);
         Auth::setFlash('toast', [
             'type' => 'success',
@@ -229,10 +274,10 @@ class AuthController
             $input = $_POST;
         }
 
-        $csrf = $input['csrf_token'] ?? ($_SERVER['HTTP_X_CSRF_TOKEN'] ?? '');
-        if (!Auth::verifyCsrf($csrf)) {
+        $rawCsrf = $input['csrf_token'] ?? ($_SERVER['HTTP_X_CSRF_TOKEN'] ?? '');
+        if (!is_string($rawCsrf) || !Auth::verifyCsrf($rawCsrf)) {
             http_response_code(403);
-            echo json_encode(['success' => false, 'message' => 'Mã xác thực CSRF không hợp lệ.'], JSON_UNESCAPED_UNICODE);
+            echo json_encode(['success' => false, 'message' => 'Phiên làm việc không hợp lệ. Vui lòng tải lại trang.'], JSON_UNESCAPED_UNICODE);
             exit;
         }
 
@@ -284,11 +329,161 @@ class AuthController
             exit;
         }
 
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            session_regenerate_id(true);
+        }
+
         echo json_encode([
             'success' => true,
             'unread_count' => Notification::countUnread($userId),
             'message' => 'Đổi mật khẩu thành công! Hãy ghi nhớ mật khẩu mới của bạn.'
         ], JSON_UNESCAPED_UNICODE);
         exit;
+    }
+
+    private function getClientIp(): string
+    {
+        $ip = $_SERVER['REMOTE_ADDR'] ?? '127.0.0.1';
+        return is_string($ip) && trim($ip) !== '' ? trim($ip) : '127.0.0.1';
+    }
+
+    private function getRateLimitDir(): ?string
+    {
+        $dir = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'lich_ca_nhan_login_rl';
+        if (!is_dir($dir) && !@mkdir($dir, 0700, true) && !is_dir($dir)) {
+            error_log('[Auth RateLimit] Cannot create directory: ' . $dir);
+            return null;
+        }
+        return $dir;
+    }
+
+    private function getAccountRateKey(string $ip, string $email): string
+    {
+        return hash('sha256', $ip . '|' . strtolower($email));
+    }
+
+    private function getIpRateKey(string $ip): string
+    {
+        return hash('sha256', 'ip|' . $ip);
+    }
+
+    private function checkRateKey(string $dir, string $key, int $limit, int $now): int
+    {
+        $file = $dir . DIRECTORY_SEPARATOR . $key . '.json';
+        if (!is_file($file)) {
+            return 0;
+        }
+
+        $fp = @fopen($file, 'r+');
+        if ($fp === false) {
+            return 0;
+        }
+
+        $retryAfter = 0;
+        try {
+            if (flock($fp, LOCK_EX)) {
+                $raw = stream_get_contents($fp);
+                $decoded = is_string($raw) && $raw !== '' ? json_decode($raw, true) : [];
+                $attempts = is_array($decoded) ? array_values(array_filter(
+                    $decoded,
+                    static fn ($ts): bool => is_int($ts) && ($now - $ts) < self::LOGIN_RATE_WINDOW
+                )) : [];
+
+                if (count($attempts) >= $limit) {
+                    $oldest = min($attempts);
+                    $retryAfter = max(1, ($oldest + self::LOGIN_RATE_WINDOW) - $now);
+                }
+                flock($fp, LOCK_UN);
+            }
+        } finally {
+            fclose($fp);
+        }
+
+        return $retryAfter;
+    }
+
+    private function checkLoginRateLimit(string $ip, string $email): int
+    {
+        $dir = $this->getRateLimitDir();
+        if ($dir === null) {
+            return 0;
+        }
+
+        $now = time();
+        $accountRetry = $this->checkRateKey($dir, $this->getAccountRateKey($ip, $email), self::LOGIN_RATE_ACCOUNT_LIMIT, $now);
+        $ipRetry = $this->checkRateKey($dir, $this->getIpRateKey($ip), self::LOGIN_RATE_IP_LIMIT, $now);
+        return max($accountRetry, $ipRetry);
+    }
+
+    private function recordRateKeyFailure(string $dir, string $key, int $now): void
+    {
+        $file = $dir . DIRECTORY_SEPARATOR . $key . '.json';
+        $fp = @fopen($file, 'c+');
+        if ($fp === false) {
+            error_log('[Auth RateLimit] Cannot open rate limit file: ' . $file);
+            return;
+        }
+
+        try {
+            if (flock($fp, LOCK_EX)) {
+                rewind($fp);
+                $raw = stream_get_contents($fp);
+                $decoded = is_string($raw) && $raw !== '' ? json_decode($raw, true) : [];
+                $attempts = is_array($decoded) ? array_values(array_filter(
+                    $decoded,
+                    static fn ($ts): bool => is_int($ts) && ($now - $ts) < self::LOGIN_RATE_WINDOW
+                )) : [];
+                $attempts[] = $now;
+
+                ftruncate($fp, 0);
+                rewind($fp);
+                fwrite($fp, (string)json_encode($attempts));
+                fflush($fp);
+                flock($fp, LOCK_UN);
+            }
+        } finally {
+            fclose($fp);
+        }
+    }
+
+    private function recordLoginFailure(string $ip, string $email): void
+    {
+        $dir = $this->getRateLimitDir();
+        if ($dir === null) {
+            return;
+        }
+
+        $now = time();
+        $this->recordRateKeyFailure($dir, $this->getAccountRateKey($ip, $email), $now);
+        $this->recordRateKeyFailure($dir, $this->getIpRateKey($ip), $now);
+    }
+
+    private function clearLoginRateLimit(string $ip, string $email): void
+    {
+        $dir = $this->getRateLimitDir();
+        if ($dir === null) {
+            return;
+        }
+
+        $file = $dir . DIRECTORY_SEPARATOR . $this->getAccountRateKey($ip, $email) . '.json';
+        if (!is_file($file)) {
+            return;
+        }
+
+        $fp = @fopen($file, 'c+');
+        if ($fp !== false) {
+            try {
+                if (flock($fp, LOCK_EX)) {
+                    ftruncate($fp, 0);
+                    rewind($fp);
+                    fwrite($fp, '[]');
+                    fflush($fp);
+                    flock($fp, LOCK_UN);
+                }
+            } finally {
+                fclose($fp);
+            }
+        }
+        @unlink($file);
     }
 }
