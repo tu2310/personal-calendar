@@ -225,7 +225,7 @@ if (cmd === 'dev') {
   const env = process.platform === 'win32'
     ? process.env
     : { ...process.env, PHP_CLI_SERVER_WORKERS: '4' };
-  const child = spawn(php, ['-S', `127.0.0.1:${port}`, '-t', ROOT], {
+  const child = spawn(php, ['-S', `127.0.0.1:${port}`, '-t', ROOT, path.join(ROOT, 'scripts', 'router.php')], {
     cwd: ROOT,
     stdio: 'inherit',
     env
