@@ -48,9 +48,9 @@ $modalTodayYmd = date('Y-m-d');
                             <div class="col-12 col-sm-7" id="eventTimeInputsCol">
                                 <label for="eventStartTime" class="form-label mb-1" id="eventTimeInputsLabel">Khung giờ</label>
                                 <div class="time-range-inline" id="eventTimeInputsWrap">
-                                    <input type="time" class="form-control" id="eventStartTime" name="start_time" value="08:00" aria-label="Giờ bắt đầu">
+                                    <input type="time" class="form-control" id="eventStartTime" name="start_time" value="08:00" lang="vi" aria-label="Giờ bắt đầu">
                                     <span class="time-range-sep">–</span>
-                                    <input type="time" class="form-control" id="eventEndTime" name="end_time" value="09:00" aria-label="Giờ kết thúc">
+                                    <input type="time" class="form-control" id="eventEndTime" name="end_time" value="09:00" lang="vi" aria-label="Giờ kết thúc">
                                 </div>
                             </div>
                         </div>

@@ -55,7 +55,7 @@
                     <span class="input-group-text"><i class="fa-solid fa-lock"></i></span>
                     <input type="password" class="form-control" id="password" name="password" 
                            placeholder="Tối thiểu 6 ký tự" minlength="6" required>
-                    <button class="btn btn-outline-secondary toggle-password" type="button" tabindex="-1">
+                    <button class="btn btn-outline-secondary toggle-password" type="button" aria-label="Hiện hoặc ẩn mật khẩu" aria-pressed="false">
                         <i class="fa-regular fa-eye"></i>
                     </button>
                 </div>
@@ -67,7 +67,7 @@
                     <span class="input-group-text"><i class="fa-solid fa-shield-halved"></i></span>
                     <input type="password" class="form-control" id="password_confirm" name="password_confirm" 
                            placeholder="Nhập lại mật khẩu" minlength="6" required>
-                    <button class="btn btn-outline-secondary toggle-password" type="button" tabindex="-1">
+                    <button class="btn btn-outline-secondary toggle-password" type="button" aria-label="Hiện hoặc ẩn mật khẩu" aria-pressed="false">
                         <i class="fa-regular fa-eye"></i>
                     </button>
                 </div>
@@ -102,6 +102,8 @@
                 input.type = 'password';
                 icon.classList.replace('fa-eye-slash', 'fa-eye');
             }
+            const isHidden = input.type === 'password';
+            btn.setAttribute('aria-pressed', isHidden ? 'false' : 'true');
         });
     });
 
