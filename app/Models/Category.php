@@ -12,7 +12,7 @@ class Category
 
     public function getAll(?int $userId = null): array
     {
-        if ($userId) {
+        if ($userId !== null && $userId > 0) {
             $stmt = $this->db->prepare("
                 SELECT id, user_id, name, color, COALESCE(NULLIF(icon, ''), 'fa-folder') AS icon, created_at 
                 FROM categories 
@@ -24,6 +24,7 @@ class Category
             $stmt = $this->db->query("
                 SELECT id, user_id, name, color, COALESCE(NULLIF(icon, ''), 'fa-folder') AS icon, created_at 
                 FROM categories 
+                WHERE user_id IS NULL 
                 ORDER BY id ASC
             ");
         }
