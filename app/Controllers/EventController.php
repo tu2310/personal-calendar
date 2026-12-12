@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/../Core/Auth.php';
+require_once __DIR__ . '/../Core/Database.php';
 require_once __DIR__ . '/../Models/Event.php';
 require_once __DIR__ . '/../Models/Category.php';
 require_once __DIR__ . '/../Models/Task.php';
@@ -44,6 +45,116 @@ class EventController
         }
         $headerToken = $_SERVER['HTTP_X_CSRF_TOKEN'] ?? null;
         return is_string($headerToken) ? $headerToken : '';
+    }
+
+    private function parseStrictDateTime(string $raw): ?DateTimeImmutable
+    {
+        $normalized = trim($raw);
+        if ($normalized === '') {
+            return null;
+        }
+        $normalized = str_replace('T', ' ', $normalized);
+
+        $formats = [
+            '!Y-m-d H:i:s' => 'Y-m-d H:i:s',
+            '!Y-m-d H:i'   => 'Y-m-d H:i',
+            '!Y-m-d'       => 'Y-m-d',
+        ];
+
+        foreach ($formats as $parseFormat => $checkFormat) {
+            $dt = DateTimeImmutable::createFromFormat($parseFormat, $normalized);
+            $errors = DateTimeImmutable::getLastErrors();
+            $hasErrors = is_array($errors) && (($errors['warning_count'] ?? 0) > 0 || ($errors['error_count'] ?? 0) > 0);
+            if ($dt instanceof DateTimeImmutable && !$hasErrors && $dt->format($checkFormat) === $normalized && (int)$dt->format('Y') >= 1000) {
+                return $dt;
+            }
+        }
+
+        return null;
+    }
+
+    private function isValidStrictDate(string $raw): bool
+    {
+        $trimmed = trim($raw);
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $trimmed)) {
+            return false;
+        }
+        $dt = DateTimeImmutable::createFromFormat('!Y-m-d', $trimmed);
+        $errors = DateTimeImmutable::getLastErrors();
+        $hasErrors = is_array($errors) && (($errors['warning_count'] ?? 0) > 0 || ($errors['error_count'] ?? 0) > 0);
+        return $dt instanceof DateTimeImmutable && !$hasErrors && $dt->format('Y-m-d') === $trimmed && (int)$dt->format('Y') >= 1000;
+    }
+
+    private function extractIdempotencyKey(array $input): ?string
+    {
+        $raw = $_SERVER['HTTP_IDEMPOTENCY_KEY'] ?? null;
+        if (!is_string($raw) || trim($raw) === '') {
+            $raw = $input['idempotency_key'] ?? null;
+        }
+        if (!is_string($raw)) {
+            return null;
+        }
+        $key = trim($raw);
+        if (!preg_match('/^[A-Za-z0-9_-]{8,128}$/', $key)) {
+            return null;
+        }
+        return $key;
+    }
+
+    private function idempotencyCachePath(int $userId, string $idempKey): string
+    {
+        $dir = rtrim(sys_get_temp_dir(), '/\\') . '/lich_ca_nhan_idemp';
+        return $dir . '/' . hash('sha256', $userId . '|' . $idempKey) . '.json';
+    }
+
+    private function readIdempotencyCache(int $userId, string $idempKey, int $ttlSeconds = 60): ?array
+    {
+        $path = $this->idempotencyCachePath($userId, $idempKey);
+        if (!is_file($path) || !is_readable($path)) {
+            return null;
+        }
+        $mtime = @filemtime($path);
+        if ($mtime === false || (time() - $mtime) > $ttlSeconds) {
+            @unlink($path);
+            return null;
+        }
+        $raw = @file_get_contents($path);
+        if (!is_string($raw) || $raw === '') {
+            return null;
+        }
+        $decoded = json_decode($raw, true);
+        if (!is_array($decoded) || !isset($decoded['created_at'], $decoded['response']) || !is_array($decoded['response'])) {
+            @unlink($path);
+            return null;
+        }
+        if ((time() - (int)$decoded['created_at']) > $ttlSeconds) {
+            @unlink($path);
+            return null;
+        }
+        return $decoded['response'];
+    }
+
+    private function writeIdempotencyCache(int $userId, string $idempKey, array $response): void
+    {
+        $path = $this->idempotencyCachePath($userId, $idempKey);
+        $dir = dirname($path);
+        if (!is_dir($dir) && !@mkdir($dir, 0700, true) && !is_dir($dir)) {
+            return;
+        }
+        $payload = json_encode([
+            'created_at' => time(),
+            'response'   => $response,
+        ], JSON_UNESCAPED_UNICODE);
+        if (!is_string($payload)) {
+            return;
+        }
+        $tmpPath = $path . '.' . getmypid() . '.' . bin2hex(random_bytes(4)) . '.tmp';
+        if (@file_put_contents($tmpPath, $payload, LOCK_EX) !== false) {
+            if (!@rename($tmpPath, $path)) {
+                @file_put_contents($path, $payload, LOCK_EX);
+                @unlink($tmpPath);
+            }
+        }
     }
 
     public function index(): array
@@ -215,20 +326,46 @@ class EventController
         $idParts = explode('_recur_', $rawId);
         $id = (int)$idParts[0];
 
-        $rawOccDate = is_string($_GET['occurrence_date'] ?? null) ? trim($_GET['occurrence_date']) : '';
-        $occDate = preg_match('/^\d{4}-\d{2}-\d{2}$/', $rawOccDate) ? $rawOccDate : null;
-        if ($occDate === null && isset($idParts[1]) && preg_match('/^(\d{4})(\d{2})(\d{2})$/', $idParts[1], $m)) {
-            $occDate = "{$m[1]}-{$m[2]}-{$m[3]}";
+        if ($id <= 0) {
+            http_response_code(422);
+            echo json_encode(['success' => false, 'message' => 'ID không hợp lệ.'], JSON_UNESCAPED_UNICODE);
+            exit;
         }
 
-        if ($id <= 0) {
-            echo json_encode(['success' => false, 'message' => 'ID không hợp lệ.']);
+        if (isset($_GET['occurrence_date']) && !is_string($_GET['occurrence_date'])) {
+            http_response_code(422);
+            echo json_encode(['success' => false, 'message' => 'Ngày diễn ra không hợp lệ.'], JSON_UNESCAPED_UNICODE);
             exit;
+        }
+        $rawOccDate = is_string($_GET['occurrence_date'] ?? null) ? trim($_GET['occurrence_date']) : '';
+        $occDate = null;
+        if ($rawOccDate !== '') {
+            if (!$this->isValidStrictDate($rawOccDate)) {
+                http_response_code(422);
+                echo json_encode(['success' => false, 'message' => 'Ngày diễn ra không hợp lệ.'], JSON_UNESCAPED_UNICODE);
+                exit;
+            }
+            $occDate = $rawOccDate;
+        } elseif (isset($idParts[1]) && trim($idParts[1]) !== '') {
+            if (preg_match('/^(\d{4})(\d{2})(\d{2})$/', trim($idParts[1]), $m)) {
+                $candidateOcc = "{$m[1]}-{$m[2]}-{$m[3]}";
+                if (!$this->isValidStrictDate($candidateOcc)) {
+                    http_response_code(422);
+                    echo json_encode(['success' => false, 'message' => 'Ngày diễn ra không hợp lệ.'], JSON_UNESCAPED_UNICODE);
+                    exit;
+                }
+                $occDate = $candidateOcc;
+            } else {
+                http_response_code(422);
+                echo json_encode(['success' => false, 'message' => 'Ngày diễn ra không hợp lệ.'], JSON_UNESCAPED_UNICODE);
+                exit;
+            }
         }
 
         $event = $this->eventModel->findByIdWithOccurrence($id, $userId, $occDate);
         if (!$event) {
-            echo json_encode(['success' => false, 'message' => 'Lịch trình không tồn tại hoặc bạn không có quyền truy cập.']);
+            http_response_code(404);
+            echo json_encode(['success' => false, 'message' => 'Lịch trình không tồn tại hoặc bạn không có quyền truy cập.'], JSON_UNESCAPED_UNICODE);
             exit;
         }
 
@@ -385,10 +522,26 @@ class EventController
         $idParts = explode('_recur_', $rawIdStr);
         $id = ((int)$idParts[0] > 0) ? (int)$idParts[0] : null;
 
+        if (isset($input['occurrence_date']) && $input['occurrence_date'] !== null && !is_string($input['occurrence_date'])) {
+            return ['code' => 422, 'data' => ['success' => false, 'message' => 'Ngày diễn ra không hợp lệ.']];
+        }
         $rawOccInput = is_string($input['occurrence_date'] ?? null) ? trim($input['occurrence_date']) : '';
-        $occurrenceDate = preg_match('/^\d{4}-\d{2}-\d{2}$/', $rawOccInput) ? $rawOccInput : null;
-        if ($occurrenceDate === null && isset($idParts[1]) && preg_match('/^(\d{4})(\d{2})(\d{2})$/', $idParts[1], $m)) {
-            $occurrenceDate = "{$m[1]}-{$m[2]}-{$m[3]}";
+        $occurrenceDate = null;
+        if ($rawOccInput !== '') {
+            if (!$this->isValidStrictDate($rawOccInput)) {
+                return ['code' => 422, 'data' => ['success' => false, 'message' => 'Ngày diễn ra không hợp lệ.']];
+            }
+            $occurrenceDate = $rawOccInput;
+        } elseif (isset($idParts[1]) && trim($idParts[1]) !== '') {
+            if (preg_match('/^(\d{4})(\d{2})(\d{2})$/', trim($idParts[1]), $m)) {
+                $candidateOcc = "{$m[1]}-{$m[2]}-{$m[3]}";
+                if (!$this->isValidStrictDate($candidateOcc)) {
+                    return ['code' => 422, 'data' => ['success' => false, 'message' => 'Ngày diễn ra không hợp lệ.']];
+                }
+                $occurrenceDate = $candidateOcc;
+            } else {
+                return ['code' => 422, 'data' => ['success' => false, 'message' => 'Ngày diễn ra không hợp lệ.']];
+            }
         }
 
         $partialFlag = is_string($input['_partial'] ?? null) ? trim($input['_partial']) : '';
@@ -443,6 +596,22 @@ class EventController
         $reminderMinutes = null;
         $reminderAt = null;
 
+        $rawReminderAt = $input['reminder_at'] ?? null;
+        $parsedReminderAt = null;
+        if ($rawReminderAt !== null && $rawReminderAt !== '') {
+            if (!is_string($rawReminderAt)) {
+                return ['code' => 422, 'data' => ['success' => false, 'message' => 'Định dạng thời gian nhắc nhở không hợp lệ.']];
+            }
+            $trimmedRemAt = trim($rawReminderAt);
+            if ($trimmedRemAt !== '') {
+                $remDt = $this->parseStrictDateTime($trimmedRemAt);
+                if ($remDt === null) {
+                    return ['code' => 422, 'data' => ['success' => false, 'message' => 'Định dạng thời gian nhắc nhở không hợp lệ.']];
+                }
+                $parsedReminderAt = $remDt->format('Y-m-d H:i:s');
+            }
+        }
+
         if ($hasReminder && isset($input['reminder_minutes']) && $input['reminder_minutes'] !== '' && $input['reminder_minutes'] !== null) {
             $rawRemMin = $input['reminder_minutes'];
             if (!is_int($rawRemMin) && !(is_string($rawRemMin) && preg_match('/^-?\d+$/', trim($rawRemMin)))) {
@@ -452,12 +621,8 @@ class EventController
             if ($reminderMinutes < 0 || $reminderMinutes > 43200) {
                 return ['code' => 422, 'data' => ['success' => false, 'message' => 'Thời gian nhắc nhở phải từ 0 đến 43200 phút.']];
             }
-        } elseif ($hasReminder && is_string($input['reminder_at'] ?? null) && trim($input['reminder_at']) !== '') {
-            $remTs = strtotime(trim($input['reminder_at']));
-            if ($remTs === false) {
-                return ['code' => 422, 'data' => ['success' => false, 'message' => 'Định dạng thời gian nhắc nhở không hợp lệ.']];
-            }
-            $reminderAt = date('Y-m-d H:i:s', $remTs);
+        } elseif ($hasReminder && $parsedReminderAt !== null) {
+            $reminderAt = $parsedReminderAt;
         }
 
         if ($title === '') {
@@ -469,21 +634,22 @@ class EventController
         if (mb_strlen($location, 'UTF-8') > 255) {
             return ['code' => 422, 'data' => ['success' => false, 'message' => 'Địa điểm không được vượt quá 255 ký tự.']];
         }
-        if (empty($startTime) || empty($endTime)) {
-            return ['code' => 200, 'data' => ['success' => false, 'message' => 'Vui lòng chọn thời gian bắt đầu và kết thúc.']];
+        if ($startTime === '' || $endTime === '') {
+            return ['code' => 422, 'data' => ['success' => false, 'message' => 'Vui lòng chọn thời gian bắt đầu và kết thúc.']];
         }
 
-        $startTimestamp = strtotime($startTime);
-        $endTimestamp = strtotime($endTime);
-        if (!$startTimestamp || !$endTimestamp) {
-            return ['code' => 200, 'data' => ['success' => false, 'message' => 'Định dạng ngày giờ không hợp lệ.']];
+        $startDt = $this->parseStrictDateTime($startTime);
+        $endDt = $this->parseStrictDateTime($endTime);
+        if ($startDt === null || $endDt === null) {
+            return ['code' => 422, 'data' => ['success' => false, 'message' => 'Định dạng ngày giờ không hợp lệ.']];
         }
-        if ($endTimestamp <= $startTimestamp) {
-            return ['code' => 200, 'data' => ['success' => false, 'message' => 'Thời gian kết thúc phải diễn ra sau thời gian bắt đầu!']];
+        if ($endDt <= $startDt) {
+            return ['code' => 422, 'data' => ['success' => false, 'message' => 'Thời gian kết thúc phải diễn ra sau thời gian bắt đầu!']];
         }
 
-        $formattedStart = date('Y-m-d H:i:s', $startTimestamp);
-        $formattedEnd = date('Y-m-d H:i:s', $endTimestamp);
+        $startTimestamp = $startDt->getTimestamp();
+        $formattedStart = $startDt->format('Y-m-d H:i:s');
+        $formattedEnd = $endDt->format('Y-m-d H:i:s');
 
         $rawRepeat = is_string($input['repeat_type'] ?? null) ? trim($input['repeat_type']) : 'none';
         if ($rawRepeat === '') {
@@ -519,7 +685,7 @@ class EventController
         if ($id) {
             $existing = $this->eventModel->findById($id, $userId);
             if (!$existing) {
-                return ['code' => 200, 'data' => ['success' => false, 'message' => 'Bạn không có quyền chỉnh sửa lịch trình này.']];
+                return ['code' => 404, 'data' => ['success' => false, 'message' => 'Bạn không có quyền chỉnh sửa lịch trình này.']];
             }
 
             $ok = $this->eventModel->update($id, $userId, $data);
@@ -540,21 +706,84 @@ class EventController
             return ['code' => 200, 'data' => ['success' => false, 'message' => 'Lỗi khi lưu dữ liệu.']];
         }
 
-        $newId = $this->eventModel->create($userId, $data);
-        if ($newId) {
-            if ($isRecurringSeries && $normalizedStatus === 'completed') {
-                $this->eventModel->setOccurrenceStatus($newId, $userId, date('Y-m-d', $startTimestamp), 'completed');
+        $pdo = Database::getConnection();
+        $lockKey = 'ev_create_u_' . $userId;
+        $lockAcquired = false;
+        $idempKey = $this->extractIdempotencyKey($input);
+
+        try {
+            $lockStmt = $pdo->prepare('SELECT GET_LOCK(?, 5)');
+            $lockStmt->execute([$lockKey]);
+            $lockAcquired = ((int)$lockStmt->fetchColumn() === 1);
+            if (!$lockAcquired) {
+                return ['code' => 409, 'data' => [
+                    'success' => false,
+                    'message' => 'Hệ thống đang xử lý yêu cầu tạo lịch trước đó, vui lòng thử lại.'
+                ]];
             }
-            return ['code' => 200, 'data' => [
-                'success'         => true,
-                'message'         => 'Thêm lịch mới thành công!',
-                'id'              => $newId,
-                'status'          => $normalizedStatus,
-                'occurrence_date' => date('Y-m-d', $startTimestamp),
-                'unread_count'    => Notification::countUnread($userId)
-            ]];
+
+            if ($idempKey !== null) {
+                $cached = $this->readIdempotencyCache($userId, $idempKey);
+                if ($cached !== null) {
+                    $cached['deduplicated'] = true;
+                    return ['code' => 200, 'data' => $cached];
+                }
+            }
+
+            $dupStmt = $pdo->prepare(
+                'SELECT id, status FROM events '
+                . 'WHERE user_id = ? AND deleted_at IS NULL AND title = ? AND start_time = ? AND end_time = ? '
+                . 'AND created_at >= (NOW() - INTERVAL 5 SECOND) '
+                . 'ORDER BY id DESC LIMIT 1'
+            );
+            $dupStmt->execute([$userId, $title, $formattedStart, $formattedEnd]);
+            $dupRow = $dupStmt->fetch();
+            if (is_array($dupRow) && !empty($dupRow['id'])) {
+                $dupId = (int)$dupRow['id'];
+                $dupResponse = [
+                    'success'         => true,
+                    'message'         => 'Thêm lịch mới thành công!',
+                    'id'              => $dupId,
+                    'status'          => $isRecurringSeries ? $normalizedStatus : (string)($dupRow['status'] ?? $normalizedStatus),
+                    'occurrence_date' => $startDt->format('Y-m-d'),
+                    'unread_count'    => Notification::countUnread($userId),
+                    'deduplicated'    => true
+                ];
+                if ($idempKey !== null) {
+                    $this->writeIdempotencyCache($userId, $idempKey, $dupResponse);
+                }
+                return ['code' => 200, 'data' => $dupResponse];
+            }
+
+            $newId = $this->eventModel->create($userId, $data);
+            if ($newId) {
+                if ($isRecurringSeries && $normalizedStatus === 'completed') {
+                    $this->eventModel->setOccurrenceStatus($newId, $userId, $startDt->format('Y-m-d'), 'completed');
+                }
+                $responseData = [
+                    'success'         => true,
+                    'message'         => 'Thêm lịch mới thành công!',
+                    'id'              => $newId,
+                    'status'          => $normalizedStatus,
+                    'occurrence_date' => $startDt->format('Y-m-d'),
+                    'unread_count'    => Notification::countUnread($userId)
+                ];
+                if ($idempKey !== null) {
+                    $this->writeIdempotencyCache($userId, $idempKey, $responseData);
+                }
+                return ['code' => 200, 'data' => $responseData];
+            }
+            return ['code' => 500, 'data' => ['success' => false, 'message' => 'Lỗi khi lưu lịch trình.']];
+        } finally {
+            if ($lockAcquired) {
+                try {
+                    $releaseStmt = $pdo->prepare('SELECT RELEASE_LOCK(?)');
+                    $releaseStmt->execute([$lockKey]);
+                } catch (\Throwable $e) {
+                    error_log('[EventController] RELEASE_LOCK failed for ' . $lockKey . ': ' . $e->getMessage());
+                }
+            }
         }
-        return ['code' => 200, 'data' => ['success' => false, 'message' => 'Lỗi khi lưu lịch trình.']];
     }
 
     public function updateTime(): void
@@ -594,18 +823,20 @@ class EventController
             return ['code' => 422, 'data' => ['success' => false, 'message' => 'Dữ liệu không đầy đủ.']];
         }
 
-        $startTs = strtotime($startTime);
-        $endTs = strtotime($endTime);
-        if (!$startTs || !$endTs || $endTs <= $startTs) {
+        $startDt = $this->parseStrictDateTime($startTime);
+        $endDt = $this->parseStrictDateTime($endTime);
+        if ($startDt === null || $endDt === null || $endDt <= $startDt) {
             return ['code' => 422, 'data' => ['success' => false, 'message' => 'Thời gian không hợp lệ. Giờ kết thúc phải sau giờ bắt đầu.']];
         }
+
+        $startTs = $startDt->getTimestamp();
 
         $existing = $this->eventModel->findById($id, $userId);
         if (!$existing) {
             return ['code' => 404, 'data' => ['success' => false, 'message' => 'Không tìm thấy lịch trình hoặc không có quyền thao tác.']];
         }
 
-        $ok = $this->eventModel->updateTime($id, $userId, date('Y-m-d H:i:s', $startTs), date('Y-m-d H:i:s', $endTs));
+        $ok = $this->eventModel->updateTime($id, $userId, $startDt->format('Y-m-d H:i:s'), $endDt->format('Y-m-d H:i:s'));
         if ($ok) {
             Event::resetReminder($userId, $id);
             if (($existing['status'] ?? '') === 'completed' && $startTs >= strtotime(date('Y-m-d 00:00:00'))) {
