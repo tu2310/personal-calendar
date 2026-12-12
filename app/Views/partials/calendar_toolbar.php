@@ -30,7 +30,7 @@
             </button>
             <button type="button" class="cal-today-btn" id="calBtnToday" title="Trở về hôm nay">
                 <span class="today-icon"><i class="fa-solid fa-calendar-day"></i></span>
-                <span>Hôm Nay</span>
+                <span>Hôm nay</span>
             </button>
             <?php if (empty($data['is_collaborator'])): ?>
             <button type="button" class="cal-today-btn cal-share-day-btn" id="calBtnShareDay" title="Chia sẻ toàn bộ lịch trong một ngày">
