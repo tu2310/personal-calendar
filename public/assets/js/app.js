@@ -3572,7 +3572,7 @@ function initEventModalController() {
         if (btnDetailShareEvent) {
             btnDetailShareEvent.style.display = 'inline-flex';
         }
-        if (btnDetailDelete) btnDetailDelete.style.display = 'inline-block';
+        if (btnDetailDelete) btnDetailDelete.style.display = 'inline-flex';
         detailModal?.show();
     }
 

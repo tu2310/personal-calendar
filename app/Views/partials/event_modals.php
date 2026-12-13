@@ -151,7 +151,7 @@ $modalTodayYmd = date('Y-m-d');
 
 <!-- MODAL XEM CHI TIẾT LỊCH TRÌNH -->
 <div class="modal fade" id="eventDetailModal" tabindex="-1" aria-labelledby="eventDetailModalLabel" aria-hidden="true">
-    <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-dialog modal-dialog-centered detail-modal-dialog">
         <div class="modal-content">
             <div class="modal-header">
                 <h5 class="modal-title fw-semibold" id="eventDetailModalLabel">
@@ -193,16 +193,16 @@ $modalTodayYmd = date('Y-m-d');
                     <p class="mb-0 text-break" id="detailDescription" style="font-size: 0.8125rem; white-space: pre-wrap;">Không có ghi chú.</p>
                 </div>
             </div>
-            <div class="modal-footer justify-content-between p-3">
-                <div class="d-flex gap-2">
+            <div class="modal-footer detail-modal-footer">
+                <div class="detail-footer-left">
                     <button type="button" class="btn btn-outline-danger btn-sm" id="btnDetailDelete">
                         <i class="fa-solid fa-trash-can me-1"></i>Xóa
                     </button>
                     <button type="button" class="btn btn-light btn-sm" id="btnDetailShareEvent" title="Tạo liên kết chia sẻ riêng sự kiện này">
-                        <i class="fa-solid fa-share-nodes me-1"></i>Chia sẻ lịch này
+                        <i class="fa-solid fa-share-nodes me-1"></i>Chia sẻ
                     </button>
                 </div>
-                <div class="d-flex flex-wrap gap-2">
+                <div class="detail-footer-right">
                     <button type="button" class="btn btn-outline-success btn-sm" id="btnDetailToggleStatus">
                         <i class="fa-regular fa-circle-check me-1"></i>Đánh dấu hoàn thành
                     </button>
